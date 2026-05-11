@@ -1,0 +1,61 @@
+/* ── Shimmer ── */
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: var(--radius-md);
+}
+
+/* ── Typewriter cursor ── */
+@keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0; } }
+.typewriter-cursor::after { content:'|'; animation: blink 1s step-end infinite; color: var(--blue); margin-left: 2px; }
+
+/* ── Plane fly ── */
+@keyframes fly { 0% { left:0; } 100% { left:calc(100% - 24px); } }
+
+/* ── Float ── */
+@keyframes float-up   { 0%,100% { transform:translateY(0); }    50% { transform:translateY(-14px); } }
+@keyframes float-down { 0%,100% { transform:translateY(0); }    50% { transform:translateY(14px); } }
+
+/* ── Grid drift ── */
+@keyframes grid-drift { 0% { background-position:0 0; } 100% { background-position:60px 60px; } }
+
+/* ── Marquee ── */
+@keyframes marquee { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+.marquee-track { display:flex; width:max-content; animation:marquee 35s linear infinite; }
+.marquee-track:hover { animation-play-state:paused; }
+
+/* ── Bounce arrow ── */
+@keyframes bounce-down { 0%,100% { transform:translateY(0); opacity:0.5; } 50% { transform:translateY(9px); opacity:1; } }
+
+/* ── Draw line ── */
+@keyframes drawLine { from { width:0; } to { width:100%; } }
+
+/* ── Pulse dot ── */
+@keyframes pulse-dot { 0%,100% { transform:scale(1); opacity:1; } 50% { transform:scale(1.5); opacity:0.5; } }
+
+/* ── Fade in up ── */
+@keyframes fadeInUp { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
+
+/* ── Spin slow ── */
+@keyframes spin-slow { to { transform:rotate(360deg); } }
+
+/* ── Hover lift ── */
+.hover-lift { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.hover-lift:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); }
+
+/* ── Button ripple ── */
+.btn-ripple { position:relative; overflow:hidden; }
+.btn-ripple::after { content:''; position:absolute; inset:0; background:rgba(255,255,255,0.15); border-radius:inherit; transform:scale(0); opacity:0; transition:transform 0.4s, opacity 0.4s; }
+.btn-ripple:active::after { transform:scale(2); opacity:1; transition:0s; }
+
+/* ── Print ── */
+@media print {
+  body > * { display:none !important; }
+  .letter-print-area { display:block !important; }
+  body { background:white; color:black; }
+}
