@@ -6,6 +6,7 @@ import Navbar from '../components/Navbar.jsx'
 import FlightCard from '../components/FlightCard.jsx'
 import RightsCalculator from '../components/RightsCalculator.jsx'
 import { calculateRights, getApplicableLaw } from '../lib/rightsEngine.js'
+import { supabase } from '../lib/supabase.js'
 
 /* ── Mock flight data ── */
 const MOCK_FLIGHTS = {
@@ -68,17 +69,51 @@ export default function FlightResult() {
   const [rights,      setRights]      = useState(null)
   const [searchInput, setSearchInput] = useState(flightNum)
   const [dateInput,   setDateInput]   = useState(date)
+  const [flightSource, setFlightSource] = useState('idle')
+  const [flightSourceDetail, setFlightSourceDetail] = useState('')
+  const [supabaseStatus, setSupabaseStatus] = useState('checking')
+  const [supabaseDetail, setSupabaseDetail] = useState('Checking Supabase connectivity…')
+
+  const checkSupabaseHealth = async () => {
+    const url = import.meta.env.VITE_SUPABASE_URL
+    const key = import.meta.env.VITE_SUPABASE_ANON_KEY
+
+    if (!url || !key || !url.startsWith('http')) {
+      setSupabaseStatus('not-configured')
+      setSupabaseDetail('VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are missing or invalid.')
+      return
+    }
+
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
+
+      const { error: dbError } = await supabase.from('profiles').select('id').limit(1)
+      if (dbError) {
+        setSupabaseStatus('reachable')
+        setSupabaseDetail(`Connected to Supabase, but the profiles query failed: ${dbError.message}`)
+        return
+      }
+
+      setSupabaseStatus('connected')
+      setSupabaseDetail(session?.user ? `Connected. Signed in as ${session.user.email || session.user.id}` : 'Connected. No active session.')
+    } catch (err) {
+      setSupabaseStatus('error')
+      setSupabaseDetail(err?.message || String(err))
+    }
+  }
 
   const fetchFlight = async (num, dt) => {
     setLoading(true)
     setError(null)
     setFlightData(null)
     setRights(null)
+    setFlightSource('loading')
+    setFlightSourceDetail('Fetching flight data…')
 
     await new Promise(r => setTimeout(r, 1400)) // shimmer delay
 
     try {
-      // Try real API via serverless function
       const params = new URLSearchParams({ flightNumber: num, date: dt })
       let data = null
 
@@ -89,11 +124,24 @@ export default function FlightResult() {
           if (!json.error) data = json
         }
       } catch {
-        // API not available — use mock
+        // API route unavailable locally — use demo data
       }
 
       if (!data) {
         data = MOCK_FLIGHTS[num] || generateMockFlight(num || 'XX000')
+        setFlightSource('mock')
+        setFlightSourceDetail('Using demo flight data because the live route did not return usable data.')
+      } else {
+        const source = data._source || 'unknown'
+        const detailMap = {
+          live: 'Using live AviationStack data from /api/flight.',
+          cache: 'Using cached flight data from Supabase.',
+          mock: 'Using demo flight data because no AviationStack key is configured.',
+          mock_error: `Using demo flight data after an API error: ${data._error || 'unknown error'}`,
+          mock_not_found: 'Using demo flight data because the live API returned no matching flight.',
+        }
+        setFlightSource(source)
+        setFlightSourceDetail(detailMap[source] || 'Using fallback flight data.')
       }
 
       setFlightData(data)
@@ -103,11 +151,17 @@ export default function FlightResult() {
       setError('Could not fetch flight data. Showing demo data.')
       const mock = MOCK_FLIGHTS[num] || generateMockFlight(num || 'XX000')
       setFlightData(mock)
+      setFlightSource('mock')
+      setFlightSourceDetail('Using demo flight data after an unexpected error.')
       setRights(calculateRights(mock, claimType))
     } finally {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    checkSupabaseHealth()
+  }, [])
 
   useEffect(() => {
     if (flightNum) fetchFlight(flightNum, date)
@@ -194,6 +248,28 @@ export default function FlightResult() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        <div style={{ marginBottom: 20, padding: '14px 16px', background: 'white', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--text)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Flight data source</div>
+              <div style={{ color: flightSource === 'live' || flightSource === 'cache' ? '#059669' : flightSource === 'error' ? '#dc2626' : '#d97706' }}>
+                {flightSource === 'live' ? 'Live' : flightSource === 'cache' ? 'Cached' : flightSource === 'mock' || flightSource === 'mock_error' || flightSource === 'mock_not_found' ? 'Demo fallback' : flightSource === 'loading' ? 'Loading…' : 'Idle'}
+              </div>
+            </div>
+            <div style={{ flex: 1, minWidth: 260 }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Status detail</div>
+              <div>{flightSourceDetail || 'No flight data loaded yet.'}</div>
+            </div>
+            <div style={{ flex: 1, minWidth: 260 }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Supabase</div>
+              <div style={{ color: supabaseStatus === 'connected' ? '#059669' : supabaseStatus === 'reachable' ? '#d97706' : supabaseStatus === 'not-configured' ? '#d97706' : supabaseStatus === 'error' ? '#dc2626' : '#6b7280' }}>
+                {supabaseStatus === 'connected' ? 'Connected' : supabaseStatus === 'reachable' ? 'Reachable' : supabaseStatus === 'not-configured' ? 'Not configured' : supabaseStatus === 'error' ? 'Error' : 'Checking…'}
+              </div>
+              <div style={{ marginTop: 4 }}>{supabaseDetail}</div>
+            </div>
+          </div>
+        </div>
 
         {/* Empty state */}
         {!loading && !flightData && !flightNum && (

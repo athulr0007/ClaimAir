@@ -84,7 +84,8 @@ export default async function handler(req, res) {
 
     // Fetch from AviationStack
     console.log(`[ClaimAir] Fetching live flight data from AviationStack for ${num}${date ? ` on ${date}` : ''}...`)
-    const url = `https://api.aviationstack.com/v1/flights?access_key=${apiKey}&flight_iata=${num}${date ? `&flight_date=${date}` : ''}`
+    console.log("AVIATIONSTACK_KEY:", process.env.AVIATIONSTACK_KEY)
+    const url = `http://api.aviationstack.com/v1/flights?access_key=${apiKey}&flight_iata=${num}${date ? `&flight_date=${date}` : ''}`
     const response = await fetch(url)
     if (!response.ok) throw new Error(`AviationStack error: ${response.status}`)
     const json = await response.json()

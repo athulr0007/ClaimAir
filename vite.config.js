@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import fs from 'fs/promises'
@@ -9,11 +9,12 @@ function vercelApiMiddleware() {
     name: 'vite:vercel-api-middleware',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith('/api/')) {
+        const requestPath = req.originalUrl || req.url || ''
+        if (!requestPath.startsWith('/api/')) {
           return next()
         }
 
-        const url = new URL(req.url, 'http://localhost')
+        const url = new URL(requestPath, 'http://localhost')
         const route = url.pathname.replace(/^\/api\//, '')
         const filePath = path.join(process.cwd(), 'api', `${route}.js`)
 
@@ -24,7 +25,6 @@ function vercelApiMiddleware() {
           return res.end('Not Found')
         }
 
-        // Parse JSON/body if present
         if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {
           const chunks = []
           for await (const chunk of req) {
@@ -44,6 +44,7 @@ function vercelApiMiddleware() {
           }
         }
 
+        req.url = requestPath
         req.query = Object.fromEntries(url.searchParams.entries())
         req.path = url.pathname
 
@@ -78,9 +79,14 @@ function vercelApiMiddleware() {
   }
 }
 
-export default defineConfig({
-  plugins: [react(), vercelApiMiddleware()],
-  server: {
-    port: 3000
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  Object.assign(process.env, env)
+
+  return {
+    plugins: [react(), vercelApiMiddleware()],
+    server: {
+      port: 3000
+    }
   }
 })
