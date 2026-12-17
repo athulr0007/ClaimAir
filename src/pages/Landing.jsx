@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuthContext } from '../App.jsx'
 import { motion, useInView } from 'framer-motion'
 import {
   Search, Shield, FileText, Send, Plane, ChevronDown,
@@ -260,7 +261,9 @@ const TICKER = [
 const CHIPS = ['Delay', 'Cancellation', 'Baggage Damage', 'Baggage Lost', 'Denied Boarding']
 
 export default function Landing() {
-  const navigate    = useNavigate()
+  const navigate = useNavigate()
+
+  const { user, profile, signOut } = useAuthContext()
   const scrolled    = useNavScroll()
   const statsRef    = useRef(null)
   const statsInView = useInView(statsRef, { once: true })
@@ -308,9 +311,53 @@ export default function Landing() {
             >{l}</a>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <a href="/login" className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }}>Sign in</a>
-          <a href="/flight-result" className="btn btn-primary btn-sm btn-ripple" style={{ textDecoration: 'none', borderRadius: 999 }}>Check flight</a>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {user ? (
+            <>
+              <button
+                onClick={async () => {
+                  await signOut()
+                  navigate('/')
+                }}
+                className="btn btn-secondary btn-sm"
+              >
+                Sign out
+              </button>
+
+              <div
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: '50%',
+                  background: 'var(--blue)',
+                  color: 'white',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                  fontSize: 13,
+                }}
+              >
+                {profile?.full_name?.[0] || user.email?.[0]?.toUpperCase()}
+              </div>
+            </>
+          ) : (
+            <a
+              href="/login"
+              className="btn btn-secondary btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              Sign in
+            </a>
+          )}
+
+          <a
+            href="/flight-result"
+            className="btn btn-primary btn-sm btn-ripple"
+            style={{ textDecoration: 'none', borderRadius: 999 }}
+          >
+            Check flight
+          </a>
         </div>
       </nav>
 

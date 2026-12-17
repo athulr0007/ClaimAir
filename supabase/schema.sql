@@ -179,11 +179,10 @@ CREATE POLICY "Users manage own notifications"
 CREATE POLICY "Anyone can read cache"
   ON flight_search_cache FOR SELECT USING (true);
 
-CREATE POLICY "Service role can write cache"
-  ON flight_search_cache FOR INSERT WITH CHECK (true);
-
-CREATE POLICY "Service role can update cache"
-  ON flight_search_cache FOR UPDATE USING (true);
+-- Writes to flight_search_cache come only from /api/flight with the
+-- service-role key, which bypasses RLS, so no INSERT/UPDATE policy is needed.
+-- (A WITH CHECK (true) policy here would let any visitor write to the cache.)
+DROP POLICY IF EXISTS "Service role can update cache" ON flight_search_cache;
 
 -- ─── AUTO-CREATE PROFILE ON SIGNUP ───────────────────────────
 CREATE OR REPLACE FUNCTION handle_new_user()
@@ -201,7 +200,21 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION handle_new_user();
 
--- ─── STORAGE BUCKETS (run separately in dashboard or here) ───
--- INSERT INTO storage.buckets (id, name, public) VALUES ('baggage-photos', 'baggage-photos', false) ON CONFLICT DO NOTHING;
--- INSERT INTO storage.buckets (id, name, public) VALUES ('receipts', 'receipts', false) ON CONFLICT DO NOTHING;
--- INSERT INTO storage.buckets (id, name, public) VALUES ('letters', 'letters', false) ON CONFLICT DO NOTHING;
+-- ─── STORAGE BUCKETS ─────────────────────────────────────────
+-- Public read (the app shows files via getPublicUrl); uploads and deletes only
+-- by the signed-in owner, into a folder named after their user id.
+INSERT INTO storage.buckets (id, name, public) VALUES ('baggage-photos', 'baggage-photos', true) ON CONFLICT (id) DO UPDATE SET public = true;
+INSERT INTO storage.buckets (id, name, public) VALUES ('receipts', 'receipts', true) ON CONFLICT (id) DO UPDATE SET public = true;
+
+DROP POLICY IF EXISTS "Owners upload claim files" ON storage.objects;
+DROP POLICY IF EXISTS "Owners delete claim files" ON storage.objects;
+
+CREATE POLICY "Owners upload claim files"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id IN ('baggage-photos', 'receipts')
+              AND (storage.foldername(name))[1] = auth.uid()::text);
+
+CREATE POLICY "Owners delete claim files"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id IN ('baggage-photos', 'receipts')
+         AND (storage.foldername(name))[1] = auth.uid()::text);
