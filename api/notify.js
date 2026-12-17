@@ -1,3 +1,9 @@
+// Without a verified domain, Resend only allows onboarding@resend.dev as the
+// sender, and only to your own Resend account's email. Set EMAIL_FROM once a
+// domain is verified in Resend.
+const APP_URL    = process.env.APP_URL    || 'https://claimair-virid.vercel.app'
+const EMAIL_FROM = process.env.EMAIL_FROM || 'ClaimAir <onboarding@resend.dev>'
+
 const TEMPLATES = {
   claim_submitted: (claimId, message) => ({
     subject: '✈ Your ClaimAir claim has been submitted',
@@ -11,7 +17,7 @@ const TEMPLATES = {
         <p style="color:#94a3b8;font-size:15px;line-height:1.6;margin-bottom:24px;">
           ${message || 'Your compensation claim has been submitted successfully. We\'ve generated your legal claim letter — you can now send it directly to the airline.'}
         </p>
-        <a href="https://claimair.com/my-claims" style="display:inline-block;background:#2563eb;color:white;padding:12px 24px;border-radius:10px;font-weight:600;font-size:14px;text-decoration:none;">
+        <a href="${APP_URL}/my-claims" style="display:inline-block;background:#2563eb;color:white;padding:12px 24px;border-radius:10px;font-weight:600;font-size:14px;text-decoration:none;">
           View my claims →
         </a>
         <p style="color:#64748b;font-size:12px;margin-top:32px;">ClaimAir · Your flight. Your rights. Your money.</p>
@@ -30,7 +36,7 @@ const TEMPLATES = {
         <p style="color:#94a3b8;font-size:15px;line-height:1.6;margin-bottom:24px;">
           ${message || 'Your claim status has been updated. Log in to see the latest information.'}
         </p>
-        <a href="https://claimair.com/my-claims" style="display:inline-block;background:#2563eb;color:white;padding:12px 24px;border-radius:10px;font-weight:600;font-size:14px;text-decoration:none;">
+        <a href="${APP_URL}/my-claims" style="display:inline-block;background:#2563eb;color:white;padding:12px 24px;border-radius:10px;font-weight:600;font-size:14px;text-decoration:none;">
           View my claims →
         </a>
         <p style="color:#64748b;font-size:12px;margin-top:32px;">ClaimAir · Your flight. Your rights. Your money.</p>
@@ -49,7 +55,7 @@ const TEMPLATES = {
         <p style="color:#94a3b8;font-size:15px;line-height:1.6;margin-bottom:24px;">
           ${message || 'Your legal compensation claim letter has been generated. Download it, copy it, and send it directly to the airline.'}
         </p>
-        <a href="https://claimair.com/my-claims" style="display:inline-block;background:#2563eb;color:white;padding:12px 24px;border-radius:10px;font-weight:600;font-size:14px;text-decoration:none;">
+        <a href="${APP_URL}/my-claims" style="display:inline-block;background:#2563eb;color:white;padding:12px 24px;border-radius:10px;font-weight:600;font-size:14px;text-decoration:none;">
           View letter →
         </a>
         <p style="color:#64748b;font-size:12px;margin-top:32px;">ClaimAir · Your flight. Your rights. Your money.</p>
@@ -98,7 +104,7 @@ export default async function handler(req, res) {
         'Content-Type':  'application/json',
       },
       body: JSON.stringify({
-        from:    'ClaimAir <notifications@claimair.com>',
+        from:    EMAIL_FROM,
         to:      [to],
         subject,
         html,
