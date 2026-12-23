@@ -32,6 +32,7 @@ export default function Login() {
   const handleSubmit = async (event) => {
     event.preventDefault()
     if (!validate()) return
+    setSentTo('')
     setLoading(true)
     const { data, error } = tab === 'signin'
       ? await signIn(form.email, form.password)
@@ -81,7 +82,8 @@ export default function Login() {
 
           {sentTo && (
             <p className="note note-blue" role="status" style={{ marginBottom:20 }}>
-              Open the link we sent to <strong>{sentTo}</strong> to confirm your account, then sign in.
+              If <strong>{sentTo}</strong> is new to ClaimAir, open the link we emailed to confirm your account, then sign in.
+              If you have used it here before, no email is sent: sign in instead, with Google if that is how you joined.
             </p>
           )}
 
