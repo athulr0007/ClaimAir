@@ -201,13 +201,21 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE FUNCTION handle_new_user();
 
 -- ─── STORAGE BUCKETS ─────────────────────────────────────────
--- Public read (the app shows files via getPublicUrl); uploads and deletes only
--- by the signed-in owner, into a folder named after their user id.
-INSERT INTO storage.buckets (id, name, public) VALUES ('baggage-photos', 'baggage-photos', true) ON CONFLICT (id) DO UPDATE SET public = true;
-INSERT INTO storage.buckets (id, name, public) VALUES ('receipts', 'receipts', true) ON CONFLICT (id) DO UPDATE SET public = true;
+-- Private: receipts and baggage photos are personal. Only the signed-in owner can
+-- read, upload or delete, in a folder named after their user id. To display a
+-- file, use createSignedUrl(); getPublicUrl() does not work on private buckets.
+INSERT INTO storage.buckets (id, name, public) VALUES ('baggage-photos', 'baggage-photos', false) ON CONFLICT (id) DO UPDATE SET public = false;
+INSERT INTO storage.buckets (id, name, public) VALUES ('receipts', 'receipts', false) ON CONFLICT (id) DO UPDATE SET public = false;
 
 DROP POLICY IF EXISTS "Owners upload claim files" ON storage.objects;
 DROP POLICY IF EXISTS "Owners delete claim files" ON storage.objects;
+
+DROP POLICY IF EXISTS "Owners read claim files" ON storage.objects;
+
+CREATE POLICY "Owners read claim files"
+  ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id IN ('baggage-photos', 'receipts')
+         AND (storage.foldername(name))[1] = auth.uid()::text);
 
 CREATE POLICY "Owners upload claim files"
   ON storage.objects FOR INSERT TO authenticated
