@@ -189,7 +189,7 @@ CREATE OR REPLACE FUNCTION handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
   INSERT INTO public.profiles (id, full_name)
-  VALUES (NEW.id, NEW.raw_user_meta_data->>'full_name')
+  VALUES (NEW.id, COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name', 'User'))
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
 END;
@@ -211,6 +211,11 @@ DROP POLICY IF EXISTS "Owners upload claim files" ON storage.objects;
 DROP POLICY IF EXISTS "Owners delete claim files" ON storage.objects;
 
 DROP POLICY IF EXISTS "Owners read claim files" ON storage.objects;
+-- Older rules that these replace. The receipts ones let any signed-in user see every receipt.
+DROP POLICY IF EXISTS "Users can upload baggage photos"   ON storage.objects;
+DROP POLICY IF EXISTS "Users can view own baggage photos" ON storage.objects;
+DROP POLICY IF EXISTS "Users can upload receipts"         ON storage.objects;
+DROP POLICY IF EXISTS "Users can view own receipts"       ON storage.objects;
 
 CREATE POLICY "Owners read claim files"
   ON storage.objects FOR SELECT TO authenticated
