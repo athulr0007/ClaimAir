@@ -185,3 +185,17 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: none; opacity: 0
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ── Claim timeline ── */
+.timeline { list-style: none; margin: 0 0 12px; }
+.timeline-step { position: relative; display: flex; gap: 12px; padding-bottom: 14px; font-size: 13px; line-height: 1.5; }
+.timeline-step:not(:last-child)::before { content: ''; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: var(--border); }
+.timeline-dot { width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: white; border: 2px solid var(--border-2); color: white; }
+.timeline-title { display: block; color: var(--muted); }
+.timeline-date { display: block; font-size: 12px; color: var(--muted); }
+.timeline-done .timeline-dot { background: var(--green); border-color: var(--green); }
+.timeline-done .timeline-title { color: var(--text); }
+.timeline-next .timeline-dot { border-color: var(--blue); box-shadow: 0 0 0 4px var(--blue-glow); }
+.timeline-next .timeline-title { color: var(--blue); font-weight: 700; }
+.timeline-waiting .timeline-dot { border-color: var(--amber); color: #b45309; }
+.timeline-waiting .timeline-title { color: var(--text); font-weight: 600; }

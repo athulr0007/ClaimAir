@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { motion, useInView } from 'framer-motion'
 import { Search, Shield, FileText, Send, Plane, ChevronDown, ArrowRight, Zap, Clock, AlertTriangle, ExternalLink } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
+import BoardingPassScan from '../components/BoardingPassScan.jsx'
 import { CLAIM_TYPE_LABELS } from '../lib/rightsEngine.js'
 import { SAMPLE_FLIGHTS, sampleFlightUrl } from '../lib/sampleFlights.js'
 
@@ -265,6 +266,11 @@ export default function Landing() {
                 >{chip}</button>
               ))}
             </div>
+            <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border)', textAlign: 'left' }}><BoardingPassScan claimType={typeMap[claimType]} /></div>
+          </motion.div>
+
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1 }} style={{ marginTop: 22 }}>
+            <Link to="/demo" className="btn btn-secondary">See the demo dashboard <ArrowRight size={15} /></Link>
           </motion.div>
 
           {/* Demo chips */}

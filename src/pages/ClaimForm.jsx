@@ -8,7 +8,10 @@ import BaggageForm from '../components/BaggageForm.jsx'
 import YesNo from '../components/YesNo.jsx'
 import { useAuthContext, useToast } from '../App.jsx'
 import { createClaim, updateClaim, getClaimById, saveClaimDetails, uploadBaggagePhoto, photoLinks, deletePhotos } from '../lib/supabase.js'
-import { localClaims } from '../lib/localClaims.js'
+import { deviceStore, isDemoId } from '../lib/demoClaims.js'
+import { splitIncident } from '../lib/claimUpdates.js'
+import { scanFor } from '../lib/boardingPass.js'
+import DemoBanner from '../components/DemoBanner.jsx'
 import { flightFromParams, toFlightData } from '../lib/claimLink.js'
 import { calculateRights, getAirlineName, CLAIM_TYPE_LABELS, LAW_LABELS } from '../lib/rightsEngine.js'
 
@@ -49,7 +52,10 @@ export default function ClaimForm() {
   const { user, profile, loading: authLoading } = useAuthContext()
   const toast    = useToast()
   const navigate = useNavigate()
-  const userId = user?.id
+  const demo   = isDemoId(editId)
+  const userId = demo ? null : user?.id
+  const store  = deviceStore(editId)
+  const home   = demo ? '/demo' : '/my-claims'
 
   const [step,   setStep]   = useState(1)
   const [dir,    setDir]    = useState(1)
@@ -58,13 +64,18 @@ export default function ClaimForm() {
   const [loadState, setLoadState] = useState(editId ? 'loading' : 'ready')
   const link = searchParams.toString()
   const [draft] = useState(() => (editId ? null : readDraft(link)))
+  const [scanned] = useState(() => {
+    if (editId) return null
+    const from = flightFromParams(searchParams)
+    return scanFor(from.flight, from.date)
+  })
   // Chosen here, not by the database, so trying again after a failed save never makes a second claim
   const claimId = useRef(editId || draft?.id || crypto.randomUUID())
   const loadedPhotos = useRef([])
 
   const [flight,  setFlight]  = useState(() => draft?.flight || flightFromParams(searchParams))
   const [type,    setType]    = useState(() => (CLAIM_TYPE_LABELS[searchParams.get('type')] ? searchParams.get('type') : 'delay'))
-  const [details, setDetails] = useState(draft?.details || { fullName: '', email: '', phone: '', pnr: '' })
+  const [details, setDetails] = useState(draft?.details || { fullName: scanned?.name || '', email: '', phone: '', pnr: scanned?.pnr || '' })
   const [answers, setAnswers] = useState(draft?.answers || {})
   const [expenses, setExpenses] = useState(draft?.expenses || [])
   const [baggage,  setBaggage]  = useState(draft?.baggage || {})
@@ -88,13 +99,13 @@ export default function ClaimForm() {
 
   // Open a saved claim
   useEffect(() => {
-    if (!editId || authLoading) return
+    if (!editId || (authLoading && !demo)) return
     let stale = false
     const load = async () => {
-      const { data: claim, error } = userId ? await getClaimById(editId) : { data: localClaims.get(editId) }
+      const { data: claim, error } = userId ? await getClaimById(editId) : { data: store.get(editId) }
       if (stale) return
       if (!claim) { setLoadState(error ? 'failed' : 'missing'); return }
-      const { flight: savedFlight, cash: _cash, editedAt: _editedAt, ...savedAnswers } = claim.incident || {}
+      const { flight: savedFlight, cash: _cash, editedAt: _editedAt, ...savedAnswers } = splitIncident(claim.incident).answers
       setFlight({
         delay: claim.delay_minutes || 0, ...savedFlight,
         flight: claim.flight_number, date: claim.flight_date, origin: claim.origin_iata || '', dest: claim.destination_iata || '',
@@ -172,6 +183,8 @@ export default function ClaimForm() {
         flight: { arrivalDelay: flight.arrivalDelay, scheduled: flight.scheduled, originCountry: flight.originCountry, destCountry: flight.destCountry, km: flight.km },
       },
     }
+    // Files and progress may have been added since this form was opened, so they come from the saved claim
+    const edit = saved => ({ ...claim, incident: { ...splitIncident(saved.incident).progress, ...claim.incident } })
     const expenseRows = paidExpenses.map(e => ({ category: e.category, description: e.description.trim(), amount: Number(e.amount), currency: 'INR' }))
     const bagRow = isBaggage ? {
       bag_description: baggage.bag_description || null, bag_color: baggage.bag_color || null, bag_brand: baggage.bag_brand || null,
@@ -183,7 +196,7 @@ export default function ClaimForm() {
       let photosFailed = 0
       if (userId) {
         const result = editId
-          ? await updateClaim(editId, claim)
+          ? await updateClaim(editId, edit)
           : await createClaim({ ...claim, id: claimId.current, user_id: userId, status: 'draft' })
         if (result.error) throw result.error
 
@@ -201,16 +214,16 @@ export default function ClaimForm() {
         const removed = loadedPhotos.current.filter(path => !paths.includes(path))
         if (removed.length) await deletePhotos(removed)
       } else {
-        const local = { ...claim, expenses: expenseRows, baggage_claims: bagRow ? [bagRow] : [] }
-        if (localClaims.get(claimId.current)) localClaims.update(claimId.current, local)
-        else localClaims.add({ ...local, id: claimId.current, status: 'draft' })
+        const details = { expenses: expenseRows, baggage_claims: bagRow ? [bagRow] : [] }
+        if (store.get(claimId.current)) store.update(claimId.current, saved => ({ ...edit(saved), ...details }))
+        else store.add({ ...claim, ...details, id: claimId.current, status: 'draft' })
       }
-      sessionStorage.removeItem(DRAFT)
+      if (!editId) sessionStorage.removeItem(DRAFT)
       if (photosFailed) toast(`${photosFailed} photo${photosFailed > 1 ? 's' : ''} could not be uploaded. The rest of your claim is saved.`, 'error')
       else toast('Claim saved', 'success')
       // Replace this page, so Back doesn't reopen an empty form and save the claim twice
       if (writeLetter) navigate(`/letter/${claimId.current}`, { replace: true, state: { fresh: true } })
-      else navigate('/my-claims', { replace: true })
+      else navigate(home, { replace: true })
     } catch (e) {
       console.error('Saving the claim failed', e)
       toast('Your claim could not be saved. Your answers are still here, so please try again.', 'error')
@@ -227,6 +240,7 @@ export default function ClaimForm() {
   const renderDetails = () => (
     <div className="form-grid">
       {text('cf-name', 'Full name *', details.fullName, v => setDetail('fullName', v), { placeholder: 'As on your ticket', autoComplete: 'name', maxLength: 80 }, errors.fullName)}
+      {scanned && <p className="note note-blue" style={{ fontSize: 13 }}>We filled in your name and booking reference from the boarding pass. Check the name: passes can shorten it or add a title such as Mr.</p>}
       {text('cf-email', 'Email address *', details.email, v => setDetail('email', v), { type: 'email', placeholder: 'you@email.com', autoComplete: 'email' }, errors.email)}
       {text('cf-phone', 'Phone number', details.phone, v => setDetail('phone', v), { type: 'tel', placeholder: '+91 98765 43210', autoComplete: 'tel' })}
       {text('cf-pnr', 'PNR / booking reference *', details.pnr, v => setDetail('pnr', v.toUpperCase()), { placeholder: 'e.g. XKPL92', maxLength: 12, autoComplete: 'off', style: { fontFamily: 'JetBrains Mono' } }, errors.pnr)}
@@ -312,7 +326,7 @@ export default function ClaimForm() {
         </button>
         {expenseTotal > 0 && <strong>Total ₹{expenseTotal.toLocaleString('en-IN')}</strong>}
       </div>
-      {expenses.length > 0 && <p className="note">Keep your receipts. You'll need to attach copies when you email the airline.</p>}
+      {expenses.length > 0 && <p className="note">Keep your receipts. You can add them to your claim pack on the next page.</p>}
     </>
   )
 
@@ -358,6 +372,7 @@ export default function ClaimForm() {
       <main style={{ maxWidth: 640, margin: '0 auto', padding: '40px 16px 80px' }}>
         {problem || (
           <>
+            {demo && <DemoBanner />}
             <button type="button" onClick={() => navigate(-1)} className="back-link"><ArrowLeft size={14} /> Back</button>
             <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 4 }}>{editId ? 'Edit your claim' : 'Make a claim'}</h1>
             <p style={{ fontSize: 14, color: 'var(--muted)' }}>{flight.flight}, {flight.origin} to {flight.dest} · {CLAIM_TYPE_LABELS[type]}</p>

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { resolveUpdates } from './claimUpdates.js'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -77,18 +78,30 @@ export const createClaim = async (claim) => {
   return { data: data && fromRow(data), error }
 }
 
+/** `updates` can be a function of the claim as it is saved now. It runs again if the claim changes before the save. */
 export const updateClaim = async (id, updates) => {
-  const { data, error } = await supabase.from('claims')
-    .update({ ...toRow(updates), updated_at: new Date().toISOString() })
-    .eq('id', id).select().single()
-  return { data: data && fromRow(data), error }
+  const save = row => supabase.from('claims').update({ ...toRow(row), updated_at: new Date().toISOString() }).eq('id', id)
+  if (typeof updates !== 'function') {
+    const { data, error } = await save(updates).select().single()
+    return { data: data && fromRow(data), error }
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: current, error: readError } = await supabase.from('claims').select('*').eq('id', id).single()
+    if (readError) return { data: null, error: readError }
+    const { data, error } = await save(resolveUpdates(updates, fromRow(current))).eq('updated_at', current.updated_at).select().maybeSingle()
+    if (data || error) return { data: data && fromRow(data), error }
+  }
+  return { data: null, error: new Error('The claim kept changing while it was being saved') }
 }
 
 export const deleteClaim = async (id) => {
-  const { data: bags } = await supabase.from('baggage_claims').select('photo_urls').eq('claim_id', id)
-  const photos = (bags || []).flatMap(b => b.photo_urls || [])
+  const { data: claim, error: readError } = await getClaimById(id)
+  if (readError) return { error: readError } // without the list, its files would be left behind
+  const photos = (claim?.baggage_claims || []).flatMap(b => b.photo_urls || [])
+  const documents = (claim?.incident?.documents || []).map(d => d.path)
   const { error } = await supabase.from('claims').delete().eq('id', id)
   if (!error && photos.length) await deletePhotos(photos)
+  if (!error && documents.length) await deleteDocuments(documents)
   return { error }
 }
 
@@ -132,7 +145,7 @@ export const updateLetter = (id, updates) =>
   supabase.from('generated_letters').update(updates).eq('id', id).select().single()
 
 // ─── Baggage photos (private bucket) ─────────────────────
-const PHOTOS = 'baggage-photos'
+export const PHOTOS = 'baggage-photos'
 
 /** Uploads one photo and returns its storage path, which is what the claim keeps. */
 export const uploadBaggagePhoto = async (userId, claimId, file) => {
@@ -148,3 +161,20 @@ export const photoLinks = async (paths) => {
 }
 
 export const deletePhotos = paths => supabase.storage.from(PHOTOS).remove(paths)
+
+// ─── Tickets and receipts for the claim pack (private bucket) ───
+export const DOCUMENTS = 'receipts'
+
+export const uploadDocument = async (userId, claimId, file) => {
+  const path = `${userId}/${claimId}/${crypto.randomUUID()}.${file.type === 'application/pdf' ? 'pdf' : 'jpg'}`
+  const { error } = await supabase.storage.from(DOCUMENTS).upload(path, file, { contentType: file.type })
+  return { path: error ? null : path, error }
+}
+
+export const deleteDocuments = paths => supabase.storage.from(DOCUMENTS).remove(paths)
+
+export const downloadFile = async (bucket, path) => {
+  const { data, error } = await supabase.storage.from(bucket).download(path)
+  if (error) throw error
+  return data
+}

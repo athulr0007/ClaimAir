@@ -12,7 +12,10 @@ It gives general information, not legal advice.
 - **Flight lookup:** AeroDataBox first, AviationStack as a backup, cached in Supabase. If a flight can't be found, visitors enter the details themselves.
 - **Claim letters:** written by AI (Groq) from the saved facts only, with a template if the AI is unavailable.
 - **Claim form:** costs, baggage details, photos, drafts and editing.
-- **Dashboard:** marks letters as sent and offers a follow-up letter after 14 days.
+- **Claim pack:** joins the letter, costs, tickets, receipts and photos into one PDF, made in the browser.
+- **Claim timeline:** shows the next step, offers a follow-up letter after 14 days, adds a calendar reminder and helps with a complaint to AirSewa or the right authority abroad.
+- **Boarding pass scan:** reads the barcode on the device and fills in the flight, name and booking reference.
+- **[Demo dashboard](https://claimair-virid.vercel.app/demo):** sample claims to try without an account.
 - **Works without an account:** claims stay in the browser and can be added to an account after sign-in.
 - **Accounts:** email or Google sign-in, password reset and full account deletion.
 

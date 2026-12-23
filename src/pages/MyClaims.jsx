@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Search, Plus, TrendingUp, CheckCircle, Clock, FileText, Filter } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
 import ClaimCard from '../components/ClaimCard.jsx'
+import DemoBanner from '../components/DemoBanner.jsx'
 import { useAuthContext, useToast } from '../App.jsx'
 import { useClaims } from '../hooks/useClaims.js'
 import { formatCurrency } from '../lib/rightsEngine.js'
@@ -40,10 +41,11 @@ const SORT_OPTIONS   = [
   { label:'Amount (high–low)', fn:(a,b) => (b.compensation_amount||0)-(a.compensation_amount||0) },
 ]
 
-export default function MyClaims() {
-  const { user, loading: authLoading } = useAuthContext()
+export default function MyClaims({ demo = false }) {
+  const { user: account, loading: authLoading } = useAuthContext()
+  const user = demo ? null : account
   const toast       = useToast()
-  const { claims, loading, error, onDevice, refetch, updateClaim, deleteClaim, importLocalClaims } = useClaims(user, authLoading)
+  const { claims, loading, error, onDevice, refetch, updateClaim, deleteClaim, importLocalClaims } = useClaims(user, authLoading, demo)
   const [importing, setImporting] = useState(false)
 
   const [statusFilter, setStatusFilter] = useState('All')
@@ -60,7 +62,7 @@ export default function MyClaims() {
   , [claims, statusFilter, sortIdx, query])
 
   const handleStatusUpdate = async (id, status) => {
-    const { error: failed } = await updateClaim(id, { status })
+    const { error: failed } = await updateClaim(id, { status, airline_response_date: new Date().toLocaleDateString('en-CA') })
     if (failed) toast('The status could not be saved. Please try again.', 'error')
     else toast(status === 'approved' ? 'Marked as paid' : 'Marked as refused', 'success')
   }
@@ -69,9 +71,9 @@ export default function MyClaims() {
     if (failed) toast('The claim could not be deleted. Please try again.', 'error')
     else toast('Claim deleted', 'info')
   }
-  const handleNotesUpdate = async (id, notes) => {
-    const { error: failed } = await updateClaim(id, { notes })
-    if (failed) toast('Your note could not be saved', 'error')
+  const handleUpdate = async (id, updates) => {
+    const { error: failed } = await updateClaim(id, updates)
+    if (failed) toast('Your change could not be saved. Please try again.', 'error')
   }
   const handleImport = async () => {
     setImporting(true)
@@ -86,12 +88,14 @@ export default function MyClaims() {
       <Navbar />
       <div style={{ maxWidth:860, margin:'0 auto', padding:'40px 16px 80px' }}>
 
+        {demo && <DemoBanner />}
+
         {/* Header */}
         <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }}
           style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:32, flexWrap:'wrap', gap:16 }}
         >
           <div>
-            <h1 style={{ fontFamily:'Syne', fontSize:28, fontWeight:800, color:'var(--text)', marginBottom:4 }}>My Claims</h1>
+            <h1 style={{ fontFamily:'Syne', fontSize:28, fontWeight:800, color:'var(--text)', marginBottom:4 }}>{demo ? 'Demo dashboard' : 'My Claims'}</h1>
             <p style={{ fontSize:14, color:'var(--muted)' }}>{loading?'Loading...':`${claims.length} claim${claims.length!==1?'s':''} total`}</p>
           </div>
           <Link to="/flight-result" className="btn btn-primary btn-ripple" style={{ textDecoration:'none', gap:8 }}>
@@ -166,6 +170,7 @@ export default function MyClaims() {
             <Link to="/flight-result" className="btn btn-primary btn-ripple" style={{ gap:8, textDecoration:'none' }}>
               <Plus size={16} /> Check your first flight
             </Link>
+            {!demo && <p style={{ marginTop:16, fontSize:14 }}><Link to="/demo" style={{ color:'var(--blue)', fontWeight:600 }}>See a demo with sample claims</Link></p>}
           </motion.div>
         )}
 
@@ -185,14 +190,14 @@ export default function MyClaims() {
           {!loading && filtered.length > 0 && (
             <motion.div style={{ display:'flex', flexDirection:'column', gap:10 }}>
               {filtered.map(claim => (
-                <ClaimCard key={claim.id} claim={claim} onStatusUpdate={handleStatusUpdate} onDelete={handleDelete} onNotesUpdate={handleNotesUpdate} />
+                <ClaimCard key={claim.id} claim={claim} onStatusUpdate={handleStatusUpdate} onDelete={handleDelete} onUpdate={handleUpdate} />
               ))}
             </motion.div>
           )}
         </AnimatePresence>
 
         {/* Not signed in note */}
-        {!user && !authLoading && (
+        {!demo && !user && !authLoading && (
           <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }}
             style={{ marginTop:20, padding:'14px 18px', background:'var(--bg-4)', border:'1.5px solid var(--blue-border)', borderRadius:'var(--radius-md)', fontSize:14, color:'var(--blue)', display:'flex', alignItems:'center', gap:10 }}
           >

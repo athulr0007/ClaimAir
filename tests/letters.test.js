@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { claimToLetterData, generateFallbackLetter, letterFacts } from '../src/lib/letterTemplates.js'
+import { claimToLetterData, generateFallbackLetter, isOutOfDate, letterFacts } from '../src/lib/letterTemplates.js'
 import letterApi, { amountsMatch, cleanClaim, buildPrompt } from '../api/letter.js'
 import deleteAccountApi from '../api/delete-account.js'
 
@@ -105,4 +105,12 @@ test('AI letters may only contain amounts from the claim', () => {
   assert.ok(!amountsMatch('I request ₹10,000 and ₹650.', maximum))
   assert.ok(amountsMatch('I request the compensation set by that rule and ₹650.', maximum))
   assert.doesNotMatch(buildPrompt(maximum, false), /10,000/)
+})
+
+test('a letter written before the last edit is out of date', () => {
+  const edited = { incident: { editedAt: '2026-12-10T10:00:00.000Z' } }
+  assert.equal(isOutOfDate({ generated_at: '2026-12-10T09:00:00+00:00' }, edited), true)
+  assert.equal(isOutOfDate({ generated_at: '2026-12-10T10:00:05+00:00' }, edited), false)
+  assert.equal(isOutOfDate({ generated_at: '2026-12-10T09:00:00Z' }, { incident: {} }), false)
+  assert.equal(isOutOfDate(undefined, edited), false)
 })

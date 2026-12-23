@@ -5,8 +5,8 @@ import { getAirlineName } from '../lib/rightsEngine.js'
 const TIMED_CLAIMS = ['delay', 'cancellation']
 
 /* Shown when a flight can't be looked up, so the visitor can still check their rights */
-export default function ManualFlightForm({ flightNumber, claimType, title, message, onSubmit }) {
-  const [form, setForm] = useState({ origin: '', dest: '', hours: '', minutes: '', cancelled: claimType === 'cancellation' })
+export default function ManualFlightForm({ flightNumber, claimType, title, message, origin = '', dest = '', onSubmit }) {
+  const [form, setForm] = useState({ origin, dest, hours: '', minutes: '', cancelled: claimType === 'cancellation' })
   const [errors, setErrors] = useState({})
   const asksTiming = TIMED_CLAIMS.includes(claimType)
 

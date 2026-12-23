@@ -1,29 +1,31 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase, getClaims, createClaim, updateClaim, deleteClaim, saveClaimDetails, saveLetter } from '../lib/supabase.js'
 import { localClaims } from '../lib/localClaims.js'
+import { demoClaims } from '../lib/demoClaims.js'
 
 const pick = (row, fields) => Object.fromEntries(fields.filter(f => row[f] !== undefined).map(f => [f, row[f]]))
 const CLAIM_FIELDS = [
   'flight_number', 'flight_date', 'origin_iata', 'destination_iata', 'airline_name', 'airline_iata', 'claim_type',
   'delay_minutes', 'applicable_law', 'compensation_amount', 'currency', 'pnr', 'passenger_name', 'passenger_email',
-  'passenger_phone', 'status', 'out_of_pocket_total', 'notes', 'submitted_at', 'incident',
+  'passenger_phone', 'status', 'out_of_pocket_total', 'notes', 'submitted_at', 'airline_response_date', 'incident',
 ]
 const EXPENSE_FIELDS = ['category', 'description', 'amount', 'currency']
 const BAGGAGE_FIELDS = ['bag_description', 'bag_color', 'bag_brand', 'damage_type', 'pir_filed', 'pir_reference', 'estimated_value', 'items_damaged']
 const LETTER_FIELDS = ['id', 'letter_text', 'letter_type', 'version', 'generated_at', 'sent_at']
 
-/** The visitor's claims: from their account when signed in, otherwise from this browser. */
-export const useClaims = (user, authLoading = false) => {
+/** The visitor's claims: from their account when signed in, otherwise from this browser. `demo` shows samples instead. */
+export const useClaims = (user, authLoading = false, demo = false) => {
   const [claims,  setClaims]  = useState([])
   const [loading, setLoading] = useState(true)
   const [error,   setError]   = useState(null)
   const [onDevice, setOnDevice] = useState(() => localClaims.all().length)
-  const userId = user?.id
+  const userId = demo ? null : user?.id
+  const device = demo ? demoClaims : localClaims
 
   const fetchClaims = useCallback(async () => {
-    if (authLoading) return
+    if (authLoading && !demo) return
     if (!userId) {
-      setClaims(localClaims.all())
+      setClaims(device.all())
       setError(null)
       setLoading(false)
       return
@@ -32,7 +34,7 @@ export const useClaims = (user, authLoading = false) => {
     if (failed) setError('Your claims could not be loaded. Check your connection and try again.')
     else { setClaims(data); setError(null) }
     setLoading(false)
-  }, [userId, authLoading])
+  }, [userId, authLoading, demo, device])
 
   useEffect(() => { setLoading(true); fetchClaims() }, [fetchClaims])
 
@@ -48,8 +50,8 @@ export const useClaims = (user, authLoading = false) => {
 
   const editClaim = async (id, updates) => {
     if (!userId) {
-      localClaims.update(id, updates)
-      setClaims(localClaims.all())
+      device.update(id, updates)
+      setClaims(device.all())
       return { error: null }
     }
     const { error: failed } = await updateClaim(id, updates)
@@ -59,8 +61,8 @@ export const useClaims = (user, authLoading = false) => {
 
   const removeClaim = async (id) => {
     if (!userId) {
-      localClaims.remove(id)
-      setClaims(localClaims.all())
+      device.remove(id)
+      setClaims(device.all())
       return { error: null }
     }
     const { error: failed } = await deleteClaim(id)

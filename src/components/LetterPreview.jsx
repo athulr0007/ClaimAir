@@ -8,7 +8,7 @@ import { useToast } from '../App.jsx'
 const MAX_MAIL_LINK = 2000
 
 /* `letter` is the full text; `shown` is the part revealed so far, or null when all of it is */
-export default function LetterPreview({ claim, letter, shown, isWriting, isEscalation }) {
+export default function LetterPreview({ claim, letter, shown, isWriting, isEscalation, sample }) {
   const toast = useToast()
   const airlineEmail = getAirlineEmail(claim.airline_iata)
   const airline = claim.airline_name || 'the airline'
@@ -50,7 +50,8 @@ export default function LetterPreview({ claim, letter, shown, isWriting, isEscal
       </article>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 16 }}>
-        <button onClick={email} disabled={disabled} className="btn btn-primary" style={{ height: 46 }}><Mail size={15} /> Open in email</button>
+        {/* A sample letter must never reach a real airline */}
+        {!sample && <button onClick={email} disabled={disabled} className="btn btn-primary" style={{ height: 46 }}><Mail size={15} /> Open in email</button>}
         <button onClick={copy} disabled={disabled} className="btn btn-secondary" style={{ height: 46 }}><Copy size={15} /> Copy</button>
         <button onClick={() => window.print()} disabled={disabled} className="btn btn-secondary" style={{ height: 46 }}><Printer size={15} /> Print or save PDF</button>
       </div>
@@ -60,7 +61,7 @@ export default function LetterPreview({ claim, letter, shown, isWriting, isEscal
           Read the letter before you send it. {airlineEmail
             ? <>It goes to <strong>{airlineEmail}</strong>, an address {airline} lists on its website. Check it is still current.</>
             : <>We don't have a confirmed address for {airline}. Look up its customer relations or nodal officer email on its own website.</>}
-          {' '}Attach your ticket{claim.expenses?.length ? ' and receipts' : ''}{claim.baggage_claims?.length ? ' and photos' : ''} yourself.
+          {' '}Attach the claim pack below yourself.
         </p>
         {touchesIndia && (
           <p style={{ marginTop: 8 }}>

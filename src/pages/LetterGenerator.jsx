@@ -3,13 +3,18 @@ import { useParams, useSearchParams, useNavigate, useLocation, Link } from 'reac
 import { ArrowLeft, Sparkles, Check, Pencil } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
 import LetterPreview from '../components/LetterPreview.jsx'
+import ClaimPack from '../components/ClaimPack.jsx'
+import DemoBanner from '../components/DemoBanner.jsx'
+import { ReminderButton } from '../components/ClaimTimeline.jsx'
 import { useAuthContext, useToast } from '../App.jsx'
 import { getClaimById, saveLetter, updateLetter, updateClaim } from '../lib/supabase.js'
-import { localClaims } from '../lib/localClaims.js'
-import { claimToLetterData, generateFallbackLetter } from '../lib/letterTemplates.js'
+import { deviceStore, isDemoId } from '../lib/demoClaims.js'
+import { REPLY_DAYS, isOverdue } from '../lib/timeline.js'
+import { daysSince } from '../lib/dates.js'
+import { markedSent } from '../lib/claimUpdates.js'
+import { claimToLetterData, generateFallbackLetter, isOutOfDate } from '../lib/letterTemplates.js'
 import { CLAIM_TYPE_LABELS } from '../lib/rightsEngine.js'
 
-const REPLY_DAYS = 14
 const newest = (letters, type) => (letters || [])
   .filter(l => (l.letter_type || 'initial') === type)
   .sort((a, b) => new Date(b.generated_at) - new Date(a.generated_at))[0]
@@ -21,7 +26,10 @@ export default function LetterGenerator() {
   const navigate       = useNavigate()
   const { user, loading: authLoading } = useAuthContext()
   const toast          = useToast()
-  const userId         = user?.id
+  const demo           = isDemoId(claimId)
+  const userId         = demo ? null : user?.id
+  const store          = deviceStore(claimId)
+  const home           = demo ? '/demo' : '/my-claims'
 
   const [claim,      setClaim]      = useState(null)
   const [loadState,  setLoadState]  = useState('loading') // loading | ready | missing | failed
@@ -34,8 +42,8 @@ export default function LetterGenerator() {
   const alive  = useRef(true)
 
   const letter = newest(claim?.generated_letters, type)
-  const daysSinceSent = claim?.submitted_at ? Math.floor((Date.now() - new Date(claim.submitted_at)) / 86400000) : null
-  const canEscalate = daysSinceSent != null && daysSinceSent >= REPLY_DAYS
+  const daysSinceSent = claim?.submitted_at ? daysSince(claim.submitted_at) : null
+  const canEscalate = !!claim && isOverdue(claim)
 
   const stopTyping = () => { clearInterval(typing.current); setShown(null) }
 
@@ -79,7 +87,7 @@ export default function LetterGenerator() {
       const { data, error } = await saveLetter({ ...saved, claim_id: source.id })
       if (error) failed = true
       else saved = data
-    } else localClaims.update(source.id, { generated_letters: [...(source.generated_letters || []), saved] })
+    } else deviceStore(source.id).update(source.id, { generated_letters: [...(source.generated_letters || []), saved] })
 
     if (!alive.current) return
     setClaim(c => ({ ...c, generated_letters: [...(c.generated_letters || []), saved] }))
@@ -92,11 +100,11 @@ export default function LetterGenerator() {
   }, [userId])
 
   useEffect(() => {
-    if (authLoading) return
+    if (authLoading && !demo) return
     let stale = false
     alive.current = true
     const load = async () => {
-      const { data, error } = await (userId ? getClaimById(claimId) : { data: localClaims.get(claimId) })
+      const { data, error } = await (userId ? getClaimById(claimId) : { data: store.get(claimId) })
       if (stale) return
       if (!data) { setLoadState(error ? 'failed' : 'missing'); return }
       setClaim(data)
@@ -107,8 +115,7 @@ export default function LetterGenerator() {
         setType('initial')
         write(data, 'initial')
       } else if (type === 'escalation' && !newest(data.generated_letters, 'escalation')) {
-        const sent = data.submitted_at && Date.now() - new Date(data.submitted_at) >= REPLY_DAYS * 86400000
-        if (sent) write(data, 'escalation')
+        if (isOverdue(data)) write(data, 'escalation')
         else setType('initial')
       }
     }
@@ -127,7 +134,7 @@ export default function LetterGenerator() {
   const markSent = async () => {
     setMarking(true)
     const now = new Date().toISOString()
-    const updates = type === 'escalation' ? { status: 'escalated' } : { status: 'submitted', submitted_at: now }
+    const updates = markedSent(type, now)
     if (userId) {
       const { error } = await updateClaim(claimId, updates)
       if (error) {
@@ -136,18 +143,26 @@ export default function LetterGenerator() {
         return
       }
       if (letter?.id) await updateLetter(letter.id, { sent_at: now })
-    } else localClaims.update(claimId, updates)
+    } else store.update(claimId, updates)
     toast(type === 'escalation' ? 'Marked as sent' : `Marked as sent. We'll offer a follow-up letter if ${REPLY_DAYS} days pass without a reply.`, 'success')
-    navigate('/my-claims')
+    navigate(home)
   }
 
-  const alreadySent = claim && (type === 'escalation' ? claim.status === 'escalated' : !!claim.submitted_at)
+  const saveDocuments = async (change) => {
+    const { data, error } = await updateClaim(claimId, saved => ({ incident: { ...saved.incident, documents: change(saved.incident.documents || []) } }))
+    if (error) return false
+    setClaim(c => ({ ...c, incident: data.incident }))
+    return true
+  }
+
+  const alreadySent = claim && (type === 'escalation' ? claim.status === 'escalated' || !!claim.incident?.followUpSentAt : !!claim.submitted_at)
 
   return (
     <div className="page-wrapper" style={{ paddingTop: 60, background: 'var(--bg-2)' }}>
       <Navbar />
       <main style={{ maxWidth: 712, margin: '0 auto', padding: '40px 16px 80px' }}>
-        <Link to="/my-claims" className="back-link"><ArrowLeft size={14} /> My claims</Link>
+        {demo && <DemoBanner />}
+        <Link to={home} className="back-link"><ArrowLeft size={14} /> {demo ? 'Demo dashboard' : 'My claims'}</Link>
 
         {loadState === 'loading' && <div className="skeleton" style={{ height: 420, borderRadius: 'var(--radius-lg)' }} />}
 
@@ -185,7 +200,16 @@ export default function LetterGenerator() {
 
             {notice && <p className="note note-amber" role="status" style={{ marginBottom: 16 }}>{notice}</p>}
 
-            <LetterPreview claim={claim} letter={letter?.letter_text || ''} shown={shown} isWriting={writing} isEscalation={type === 'escalation'} />
+            {!writing && !alreadySent && isOutOfDate(letter, claim) && (
+              <div className="note note-amber" role="status" style={{ marginBottom: 16 }}>
+                <p style={{ marginBottom: 10 }}>You changed this claim after the letter was written, so the letter may have old details. Write it again before you send it.</p>
+                <button onClick={() => write(claim, type)} className="btn btn-primary btn-sm"><Sparkles size={14} /> Write a new letter</button>
+              </div>
+            )}
+
+            <LetterPreview claim={claim} letter={letter?.letter_text || ''} shown={shown} isWriting={writing} isEscalation={type === 'escalation'} sample={demo} />
+
+            <ClaimPack claim={claim} letterText={letter?.letter_text || ''} userId={userId} sample={demo} disabled={writing || !letter} onSaveDocuments={saveDocuments} />
 
             {letter && !writing && (
               <div className="form-card" style={{ marginTop: 16 }}>
@@ -197,6 +221,7 @@ export default function LetterGenerator() {
                     : 'Mark it as sent so ClaimAir can count the 14 days the airline has to reply.'}
                 </p>
                 {!alreadySent && <button onClick={markSent} disabled={marking} className="btn btn-primary"><Check size={15} /> I've sent this letter</button>}
+                {alreadySent && type === 'initial' && !canEscalate && <div style={{ marginTop: 14 }}><ReminderButton claim={claim} /></div>}
               </div>
             )}
           </>

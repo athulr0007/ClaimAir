@@ -41,6 +41,7 @@ function AnimatedRoutes() {
         <Route path="/claim/:id/edit"      element={<PageWrapper><ClaimForm /></PageWrapper>} />
         <Route path="/letter/:claimId"     element={<PageWrapper><LetterGenerator /></PageWrapper>} />
         <Route path="/my-claims"           element={<PageWrapper><MyClaims /></PageWrapper>} />
+        <Route path="/demo"                element={<PageWrapper><MyClaims demo /></PageWrapper>} />
         <Route path="/reset-password"      element={<PageWrapper><ResetPassword /></PageWrapper>} />
         <Route path="/profile"             element={<PageWrapper><Profile /></PageWrapper>} />
         <Route path="*"                    element={<PageWrapper><NotFound /></PageWrapper>} />

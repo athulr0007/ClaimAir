@@ -107,12 +107,16 @@ export { joinAsks }
 export const letterSubject = (d, isEscalation) =>
   `${isEscalation ? 'Second request: ' : ''}Claim for flight ${d.flightNumber}, ${longDate(d.flightDate) || d.flightDate}${d.pnr ? `, PNR ${d.pnr}` : ''}`
 
+/** True if the claim was edited after this letter was written, so the letter may be wrong. */
+export const isOutOfDate = (letter, claim) =>
+  !!letter && !!claim?.incident?.editedAt && new Date(claim.incident.editedAt) > new Date(letter.generated_at)
+
 /** Used when the AI letter isn't available. */
 export const generateFallbackLetter = (d) => {
   const f = letterFacts(d)
   const paragraphs = [
     `To,\nCustomer Relations Department\n${d.airlineName || 'The airline'}`,
-    `Date: ${f.today}`,
+    `Date: ${d.writtenAt ? longDate(d.writtenAt) : f.today}`,
     `Subject: ${letterSubject(d, d.isEscalation)}`,
     'Dear Sir or Madam,',
     d.isEscalation && `I wrote to you${f.sentDate ? ` on ${f.sentDate}` : ''} about this claim and have not received a satisfactory reply. This is my second request.`,

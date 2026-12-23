@@ -9,6 +9,8 @@ import ManualFlightForm from '../components/ManualFlightForm.jsx'
 import { calculateRights } from '../lib/rightsEngine.js'
 import { SAMPLE_FLIGHTS, getSampleFlight, sampleFlightUrl } from '../lib/sampleFlights.js'
 import { claimUrl } from '../lib/claimLink.js'
+import { scanFor } from '../lib/boardingPass.js'
+import BoardingPassScan from '../components/BoardingPassScan.jsx'
 
 const SOURCE_LABELS = {
   live: 'Live', cache: 'Live', sample: 'Sample', manual: 'Entered by you',
@@ -139,6 +141,7 @@ export default function FlightResult() {
 
   const startClaim = type => navigate(claimUrl(flightData, type, date, rights?.distanceKm))
   const shownType = effectiveType(flightData, claimType)
+  const scan = scanFor(flightNum, date)
 
   return (
     <div className="page-wrapper" style={{ paddingTop: 60, background: 'var(--bg-2)' }}>
@@ -181,6 +184,7 @@ export default function FlightResult() {
               <Search size={15} /> Search
             </motion.button>
           </div>
+          <div style={{ marginTop: 12 }}><BoardingPassScan claimType={claimType} /></div>
         </motion.div>
 
         {flightNum && !loading && flightData && (
@@ -221,9 +225,11 @@ export default function FlightResult() {
         {/* Not found: let the visitor enter the details */}
         {!loading && !flightData && flightNum && (
           <ManualFlightForm
-            key={`${flightNum}-${date}-${claimType}`}
+            key={`${flightNum}-${date}-${claimType}-${scan?.origin}-${scan?.dest}`}
             flightNumber={flightNum}
             claimType={claimType}
+            origin={scan?.origin}
+            dest={scan?.dest}
             title={flightSource === 'not_found' ? `We couldn't find ${flightNum}` : "Flight lookup isn't available right now"}
             message={`${flightSource === 'not_found' ? 'Check the flight number and date above, or enter' : 'Try again in a moment, or enter'} the details from your ticket to see what you may be owed.`}
             onSubmit={flight => showFlight(flight, 'manual', 'Based on the details you entered.')}

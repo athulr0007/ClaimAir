@@ -4,6 +4,8 @@ import { ChevronDown, Plane, FileText, Pencil, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { formatCurrency, CLAIM_TYPE_LABELS, LAW_LABELS } from '../lib/rightsEngine.js'
 import { photoLinks } from '../lib/supabase.js'
+import ClaimTimeline from './ClaimTimeline.jsx'
+import { formatDay } from '../lib/dates.js'
 
 const STATUS_LABELS = {
   draft:'Not sent', submitted:'Sent', pending:'Sent',
@@ -19,13 +21,9 @@ const STATUS_STYLES = {
   closed:    { color:'var(--muted-2)', bg:'var(--bg-3)',    border:'var(--border)' },
 }
 
-const fmtDate = (d) => {
-  if (!d) return '—'
-  try { return new Date(d).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' }) }
-  catch { return d }
-}
+const fmtDate = d => formatDay(d) || '—'
 
-export default function ClaimCard({ claim, onStatusUpdate, onDelete, onNotesUpdate }) {
+export default function ClaimCard({ claim, onStatusUpdate, onDelete, onUpdate }) {
   const [expanded,   setExpanded]   = useState(false)
   const [notes,      setNotes]      = useState(claim.notes || '')
   const [delConfirm, setDelConfirm] = useState(false)
@@ -40,8 +38,6 @@ export default function ClaimCard({ claim, onStatusUpdate, onDelete, onNotesUpda
   }, [expanded, photoPaths])
 
   const sc = STATUS_STYLES[claim.status] || STATUS_STYLES.draft
-  const daysSince = claim.submitted_at ? Math.floor((Date.now() - new Date(claim.submitted_at)) / 86400000) : null
-  const showEscalate = ['pending','submitted'].includes(claim.status) && daysSince != null && daysSince >= 14
 
   return (
     <motion.div layout initial={{ opacity:0, y:12 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-8 }} transition={{ duration:0.25 }}
@@ -96,7 +92,6 @@ export default function ClaimCard({ claim, onStatusUpdate, onDelete, onNotesUpda
                   { label:'PNR',       value:claim.pnr, mono:true },
                   { label:'Delay',     value:claim.delay_minutes ? `${Math.floor(claim.delay_minutes/60)}h ${claim.delay_minutes%60}m` : null },
                   { label:'Rule',      value:LAW_LABELS[claim.applicable_law] },
-                  { label:'Sent',      value:claim.submitted_at && fmtDate(claim.submitted_at) },
                   { label:'Updated',   value:fmtDate(claim.updated_at) },
                 ].filter(d => d.value).map(({ label, value, mono }) => (
                   <div key={label}>
@@ -105,6 +100,8 @@ export default function ClaimCard({ claim, onStatusUpdate, onDelete, onNotesUpda
                   </div>
                 ))}
               </div>
+
+              <ClaimTimeline claim={claim} onUpdate={updates => onUpdate(claim.id, updates)} />
 
               {/* Expenses */}
               {claim.expenses?.length > 0 && (
@@ -158,7 +155,7 @@ export default function ClaimCard({ claim, onStatusUpdate, onDelete, onNotesUpda
                 <div style={{ fontSize:12, color:'var(--muted)', fontWeight:700, textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:8 }}>Notes</div>
                 <textarea aria-label="Notes about this claim" className="form-textarea" placeholder="Add notes about this claim..."
                   value={notes} onChange={e => setNotes(e.target.value)}
-                  onBlur={() => { if (notes !== (claim.notes || '')) onNotesUpdate?.(claim.id, notes) }}
+                  onBlur={() => { if (notes !== (claim.notes || '')) onUpdate?.(claim.id, { notes }) }}
                   style={{ minHeight:70, fontSize:13 }}
                 />
               </div>
@@ -176,10 +173,6 @@ export default function ClaimCard({ claim, onStatusUpdate, onDelete, onNotesUpda
                 {!['draft','rejected','approved'].includes(claim.status) && (
                   <button onClick={() => onStatusUpdate?.(claim.id,'rejected')} className="btn btn-sm"
                     style={{ background:'#fef2f2', color:'#dc2626', border:'1px solid #fecaca' }}>✕ Airline refused</button>
-                )}
-                {showEscalate && (
-                  <Link to={`/letter/${claim.id}?escalate=true`} className="btn btn-sm"
-                    style={{ background:'#f5f3ff', color:'#7c3aed', border:'1px solid #ddd6fe', textDecoration:'none' }}>Write follow-up</Link>
                 )}
                 <button onClick={() => setDelConfirm(true)} className="btn btn-danger btn-sm" style={{ marginLeft:'auto' }}>
                   <Trash2 size={13} /> Delete

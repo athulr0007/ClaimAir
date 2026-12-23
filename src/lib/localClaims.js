@@ -1,4 +1,6 @@
 // Claims of visitors who haven't signed in, kept in this browser only.
+import { resolveUpdates } from './claimUpdates.js'
+
 const KEY = 'claimair_claims'
 
 const read = () => {
@@ -19,7 +21,7 @@ export const localClaims = {
     return saved
   },
   update(id, updates) {
-    write(read().map(c => (c.id === id ? { ...c, ...updates, updated_at: new Date().toISOString() } : c)))
+    write(read().map(c => (c.id === id ? { ...c, ...resolveUpdates(updates, c), updated_at: new Date().toISOString() } : c)))
     return localClaims.get(id)
   },
   remove: id => write(read().filter(c => c.id !== id)),
