@@ -1,29 +1,3 @@
-const MOCK_FLIGHTS = {
-  '6E741': { flight: { iata: '6E741', number: '741' }, airline: { name: 'IndiGo', iata: '6E' }, departure: { airport: 'Chhatrapati Shivaji Maharaj Intl', iata: 'BOM', scheduled: '2025-04-25T06:30:00+05:30', actual: '2025-04-25T10:42:00+05:30', delay: 252 }, arrival: { airport: 'Indira Gandhi Intl', iata: 'DEL', scheduled: '2025-04-25T08:45:00+05:30', actual: '2025-04-25T12:58:00+05:30' }, flight_status: 'landed', delay_minutes: 252 },
-  'AI302': { flight: { iata: 'AI302', number: '302' }, airline: { name: 'Air India', iata: 'AI' }, departure: { airport: 'Indira Gandhi Intl', iata: 'DEL', scheduled: '2025-04-25T22:15:00+05:30', actual: '2025-04-25T22:15:00+05:30', delay: 0 }, arrival: { airport: 'London Heathrow', iata: 'LHR', scheduled: '2025-04-26T04:30:00+00:00', actual: '2025-04-26T04:30:00+00:00' }, flight_status: 'landed', delay_minutes: 0 },
-  'SG158': { flight: { iata: 'SG158', number: '158' }, airline: { name: 'SpiceJet', iata: 'SG' }, departure: { airport: 'Kempegowda Intl', iata: 'BLR', scheduled: '2025-04-25T14:00:00+05:30', actual: null, delay: null }, arrival: { airport: 'Chennai Intl', iata: 'MAA' }, flight_status: 'cancelled', delay_minutes: 0 },
-  'UK955': { flight: { iata: 'UK955', number: '955' }, airline: { name: 'Vistara', iata: 'UK' }, departure: { airport: 'Indira Gandhi Intl', iata: 'DEL', scheduled: '2025-04-25T09:00:00+05:30', actual: '2025-04-25T12:15:00+05:30', delay: 195 }, arrival: { airport: 'Rajiv Gandhi Intl', iata: 'HYD' }, flight_status: 'landed', delay_minutes: 195 },
-}
-
-function generateMockFlight(flightNumber) {
-  const delay  = Math.floor(Math.random() * 240) + 30
-  const iata   = flightNumber.slice(0, 2).toUpperCase()
-  const names  = { '6E': 'IndiGo', 'AI': 'Air India', 'SG': 'SpiceJet', 'UK': 'Vistara', 'QP': 'Akasa Air' }
-  const routes = [['BOM','DEL'],['BLR','HYD'],['DEL','MAA'],['BOM','BLR'],['CCU','BOM']]
-  const route  = routes[Math.floor(Math.random() * routes.length)]
-  const now    = new Date()
-  const sched  = new Date(now - delay * 60000 - 2 * 3600000)
-  const actual = new Date(now - 2 * 3600000)
-  return {
-    flight:       { iata: flightNumber, number: flightNumber.slice(2) },
-    airline:      { name: names[iata] || 'Airline', iata },
-    departure:    { airport: 'Origin Airport', iata: route[0], scheduled: sched.toISOString(), actual: actual.toISOString(), delay },
-    arrival:      { airport: 'Destination Airport', iata: route[1], scheduled: new Date(sched.getTime() + 2 * 3600000).toISOString(), actual: new Date(actual.getTime() + 2 * 3600000).toISOString() },
-    flight_status: 'landed',
-    delay_minutes: delay,
-  }
-}
-
 // "2026-12-20 10:30+05:30" -> "2026-12-20T10:30+05:30"
 const isoTime = t => t?.local?.replace(' ', 'T') || null
 const actualTime = m => m?.revisedTime || m?.runwayTime
@@ -120,14 +94,15 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: true, message: 'Invalid flight number or date' })
   }
 
-  const demo = extra => res.status(200).json({ ...(MOCK_FLIGHTS[num] || generateMockFlight(num)), ...extra })
+  // Never invent flight details: say what went wrong and let the visitor enter them
+  const fail = (status, code, message) => res.status(status).json({ error: true, code, message })
 
   const providers = [
     ['AeroDataBox', process.env.AERODATABOX_KEY, fetchAeroDataBox],
     ['AviationStack', process.env.AVIATIONSTACK_KEY, fetchAviationStack],
   ].filter(([, key]) => key)
 
-  if (!providers.length) return demo({ _source: 'mock' })
+  if (!providers.length) return fail(503, 'unavailable', 'No flight data key is configured')
 
   const cacheDate = date || new Date().toISOString().slice(0, 10)
 
@@ -144,13 +119,13 @@ export default async function handler(req, res) {
     }
   } catch { /* cache unavailable — fetch live */ }
 
-  let lastError = null
+  let answered = false
   for (const [name, key, fetchFlight] of providers) {
     let flight = null
     try {
       flight = await fetchFlight(num, date, key)
+      answered = true
     } catch (e) {
-      lastError = e.message
       console.error('[ClaimAir] Flight lookup failed:', e.message)
     }
     if (!flight) continue
@@ -174,5 +149,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ...flight, _source: 'live' })
   }
 
-  return demo(lastError ? { _source: 'mock_error', _error: lastError } : { _source: 'mock_not_found' })
+  return answered
+    ? fail(404, 'not_found', 'No matching flight found')
+    : fail(503, 'unavailable', 'Flight data is temporarily unavailable')
 }

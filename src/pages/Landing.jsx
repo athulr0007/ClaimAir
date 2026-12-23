@@ -6,9 +6,10 @@ import {
   Search, Shield, FileText, Send, Plane, ChevronDown,
   Star, ArrowRight, Zap, Clock, AlertTriangle,
   CheckCircle, Twitter, Linkedin, Mail, Globe,
-  ExternalLink, RefreshCw, TrendingUp
+  ExternalLink, TrendingUp
 } from 'lucide-react'
 import { useCountUp, useNavScroll } from '../hooks/useScrollAnimation.js'
+import { SAMPLE_FLIGHTS, sampleFlightUrl } from '../lib/sampleFlights.js'
 
 /* ─── Scroll reveal ─────────────────────────────────────── */
 function Reveal({ children, delay = 0, y = 28, style = {} }) {
@@ -127,22 +128,11 @@ function TestiCard({ name, city, amount, text, delay }) {
   )
 }
 
-/* ─── Live Flights Widget ───────────────────────────────── */
-const LIVE_FLIGHTS = [
-  { flight: '6E741', from: 'BOM', to: 'DEL', airline: 'IndiGo',   delay: 252, status: 'delayed',   amount: 10000 },
-  { flight: 'SG402', from: 'BLR', to: 'HYD', airline: 'SpiceJet', delay: 145, status: 'delayed',   amount: 5000  },
-  { flight: 'AI302', from: 'DEL', to: 'LHR', airline: 'Air India', delay: 0,   status: 'cancelled', amount: 10000 },
-  { flight: 'UK855', from: 'DEL', to: 'BOM', airline: 'Vistara',   delay: 198, status: 'delayed',   amount: 10000 },
-  { flight: 'QP101', from: 'BOM', to: 'BLR', airline: 'Akasa Air', delay: 87,  status: 'delayed',   amount: 5000  },
-  { flight: 'G8263', from: 'MAA', to: 'DEL', airline: 'GoFirst',   delay: 0,   status: 'cancelled', amount: 10000 },
-]
-
-function LiveFlightsWidget() {
+/* ─── Sample Flights Widget ─────────────────────────────── */
+function SampleFlightsWidget() {
   const ref      = useRef(null)
   const inView   = useInView(ref, { once: true, margin: '-60px 0px' })
   const navigate = useNavigate()
-  const [spin, setSpin] = useState(false)
-  const handleRefresh = () => { setSpin(true); setTimeout(() => setSpin(false), 900) }
 
   return (
     <section ref={ref} style={{ padding: '80px 0', background: 'var(--bg-2)' }}>
@@ -151,32 +141,24 @@ function LiveFlightsWidget() {
           style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 32, flexWrap: 'wrap', gap: 16 }}
         >
           <div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '4px 14px', borderRadius: 999, background: '#fef2f2', border: '1px solid #fecaca', marginBottom: 12 }}>
-              <motion.div animate={{ scale: [1, 1.4, 1] }} transition={{ repeat: Infinity, duration: 1.5 }}
-                style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--red)' }} />
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--red)' }}>LIVE DISRUPTIONS</span>
+            <div style={{ display: 'inline-flex', padding: '4px 14px', borderRadius: 999, background: 'var(--bg-4)', border: '1px solid var(--blue-border)', marginBottom: 12 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--blue)' }}>SAMPLE FLIGHTS</span>
             </div>
             <h2 style={{ fontFamily: 'Syne', fontSize: 'clamp(24px,3.5vw,38px)', fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}>
-              Flights disrupted right now
+              See what a claim could be worth
             </h2>
-            <p style={{ fontSize: 15, color: 'var(--muted)' }}>Click any flight to check if you're owed compensation</p>
+            <p style={{ fontSize: 15, color: 'var(--muted)' }}>These are examples. Click one to see how ClaimAir works.</p>
           </div>
-          <button onClick={handleRefresh}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'white', color: 'var(--muted)', fontSize: 13, fontWeight: 500, cursor: 'pointer', boxShadow: 'var(--shadow-sm)' }}
-          >
-            <RefreshCw size={14} style={{ animation: spin ? 'spin 0.8s linear' : 'none' }} />
-            Refresh
-          </button>
         </motion.div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {LIVE_FLIGHTS.map((f, i) => (
+          {SAMPLE_FLIGHTS.map((f, i) => (
             <motion.div key={f.flight}
               initial={{ opacity: 0, x: -20 }}
               animate={inView ? { opacity: 1, x: 0 } : {}}
               transition={{ duration: 0.38, delay: i * 0.07 }}
               whileHover={{ scale: 1.006 }}
-              onClick={() => navigate(`/flight-result?flight=${f.flight}&type=${f.status === 'cancelled' ? 'cancellation' : 'delay'}`)}
+              onClick={() => navigate(sampleFlightUrl(f))}
               style={{
                 background: 'white', border: '1.5px solid var(--border)',
                 borderRadius: 'var(--radius-lg)', padding: '16px 20px',
@@ -231,7 +213,7 @@ function LiveFlightsWidget() {
 
               {/* CTA */}
               <motion.button whileTap={{ scale: 0.96 }}
-                onClick={e => { e.stopPropagation(); navigate(`/flight-result?flight=${f.flight}&type=${f.status === 'cancelled' ? 'cancellation' : 'delay'}`) }}
+                onClick={e => { e.stopPropagation(); navigate(sampleFlightUrl(f)) }}
                 style={{ padding: '9px 20px', borderRadius: 8, background: 'var(--blue)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: 'pointer', flexShrink: 0, boxShadow: 'var(--shadow-blue)' }}
               >Claim →</motion.button>
             </motion.div>
@@ -442,11 +424,11 @@ export default function Landing() {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1 }}
             style={{ marginTop: 16, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', alignItems: 'center' }}
           >
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>Try demo:</span>
-            {['6E741', 'SG158', 'UK955'].map(f => (
-              <button key={f} onClick={() => { setFlight(f); navigate(`/flight-result?flight=${f}&type=delay`) }}
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>Try a sample:</span>
+            {SAMPLE_FLIGHTS.slice(0, 3).map(f => (
+              <button key={f.flight} onClick={() => navigate(sampleFlightUrl(f))}
                 style={{ padding: '3px 10px', borderRadius: 6, border: '1.5px solid var(--blue-border)', background: 'var(--bg-4)', color: 'var(--blue)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'JetBrains Mono' }}
-              >{f}</button>
+              >{f.flight}</button>
             ))}
           </motion.div>
         </div>
@@ -487,7 +469,7 @@ export default function Landing() {
       </section>
 
       {/* ── LIVE FLIGHTS ── */}
-      <LiveFlightsWidget />
+      <SampleFlightsWidget />
 
       {/* ── COVERAGE ── */}
       <section style={{ padding: '100px 24px', background: 'var(--bg)' }}>

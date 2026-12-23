@@ -1,34 +1,23 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Search, Luggage, GitMerge, Receipt, ArrowRight } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
 import FlightCard from '../components/FlightCard.jsx'
 import RightsCalculator from '../components/RightsCalculator.jsx'
-import { calculateRights, getApplicableLaw } from '../lib/rightsEngine.js'
+import ManualFlightForm from '../components/ManualFlightForm.jsx'
+import { calculateRights } from '../lib/rightsEngine.js'
+import { SAMPLE_FLIGHTS, getSampleFlight, sampleFlightUrl } from '../lib/sampleFlights.js'
 import { supabase } from '../lib/supabase.js'
 
-/* ── Mock flight data ── */
-const MOCK_FLIGHTS = {
-  '6E741': { flight: { iata: '6E741', number: '741' }, airline: { name: 'IndiGo', iata: '6E' }, departure: { airport: 'Chhatrapati Shivaji Maharaj Intl', iata: 'BOM', scheduled: '2025-04-25T06:30:00+05:30', actual: '2025-04-25T10:42:00+05:30', delay: 252 }, arrival: { airport: 'Indira Gandhi Intl', iata: 'DEL', scheduled: '2025-04-25T08:45:00+05:30', actual: '2025-04-25T12:58:00+05:30' }, flight_status: 'landed', delay_minutes: 252 },
-  'AI302': { flight: { iata: 'AI302', number: '302' }, airline: { name: 'Air India', iata: 'AI' }, departure: { airport: 'Indira Gandhi Intl', iata: 'DEL', scheduled: '2025-04-25T22:15:00+05:30', actual: '2025-04-25T22:15:00+05:30', delay: 0 }, arrival: { airport: 'London Heathrow', iata: 'LHR', scheduled: '2025-04-26T04:30:00+00:00', actual: '2025-04-26T04:30:00+00:00' }, flight_status: 'landed', delay_minutes: 0 },
-  'SG158': { flight: { iata: 'SG158', number: '158' }, airline: { name: 'SpiceJet', iata: 'SG' }, departure: { airport: 'Kempegowda Intl', iata: 'BLR', scheduled: '2025-04-25T14:00:00+05:30', actual: null, delay: null }, arrival: { airport: 'Chennai Intl', iata: 'MAA' }, flight_status: 'cancelled', delay_minutes: 0 },
-  'UK955': { flight: { iata: 'UK955', number: '955' }, airline: { name: 'Vistara', iata: 'UK' }, departure: { airport: 'Indira Gandhi Intl', iata: 'DEL', scheduled: '2025-04-25T09:00:00+05:30', actual: '2025-04-25T12:15:00+05:30', delay: 195 }, arrival: { airport: 'Rajiv Gandhi Intl', iata: 'HYD' }, flight_status: 'landed', delay_minutes: 195 },
+const SOURCE_LABELS = {
+  live: 'Live', cache: 'Saved', sample: 'Sample', manual: 'Entered by you',
+  not_found: 'Not found', unavailable: 'Unavailable', loading: 'Loading…',
 }
 
-const generateMockFlight = (flightNum) => {
-  const delay = Math.floor(Math.random() * 240) + 30
-  const iata  = flightNum.slice(0, 2).toUpperCase()
-  const num   = flightNum.slice(2)
-  return {
-    flight: { iata: flightNum, number: num },
-    airline: { name: iata === '6E' ? 'IndiGo' : iata === 'AI' ? 'Air India' : iata === 'SG' ? 'SpiceJet' : 'Airline', iata },
-    departure: { airport: 'Origin Airport', iata: 'BOM', scheduled: new Date().toISOString(), actual: new Date(Date.now() + delay * 60000).toISOString(), delay },
-    arrival:   { airport: 'Destination Airport', iata: 'DEL' },
-    flight_status: 'landed',
-    delay_minutes: delay,
-  }
-}
+// A cancelled flight is a cancellation claim even if the visitor searched for a delay
+const effectiveType = (flight, type) =>
+  type === 'delay' && flight?.flight_status === 'cancelled' ? 'cancellation' : type
 
 /* ── Skeleton ── */
 function Skeleton({ w = '100%', h = 20, style = {} }) {
@@ -62,10 +51,11 @@ export default function FlightResult() {
   const flightNum = (searchParams.get('flight') || '').toUpperCase().replace(/\s/g, '')
   const date      = searchParams.get('date') || ''
   const claimType = searchParams.get('type') || 'delay'
+  const isSample  = searchParams.get('sample') === '1'
+  const latestRequest = useRef(0)
 
   const [loading,     setLoading]     = useState(true)
   const [flightData,  setFlightData]  = useState(null)
-  const [error,       setError]       = useState(null)
   const [rights,      setRights]      = useState(null)
   const [searchInput, setSearchInput] = useState(flightNum)
   const [dateInput,   setDateInput]   = useState(date)
@@ -103,60 +93,49 @@ export default function FlightResult() {
     }
   }
 
-  const fetchFlight = async (num, dt) => {
+  const showFlight = (flight, source, detail) => {
+    setFlightData(flight)
+    setRights(calculateRights(flight, effectiveType(flight, claimType)))
+    setFlightSource(source)
+    setFlightSourceDetail(detail)
+    setLoading(false)
+  }
+
+  const fetchFlight = async (num, dt, sample = false) => {
+    const request = ++latestRequest.current
     setLoading(true)
-    setError(null)
     setFlightData(null)
     setRights(null)
     setFlightSource('loading')
     setFlightSourceDetail('Fetching flight data…')
 
-    await new Promise(r => setTimeout(r, 1400)) // shimmer delay
-
-    try {
-      const params = new URLSearchParams({ flightNumber: num, date: dt })
-      let data = null
-
-      try {
-        const res = await fetch(`/api/flight?${params}`)
-        if (res.ok) {
-          const json = await res.json()
-          if (!json.error) data = json
-        }
-      } catch {
-        // API route unavailable locally — use demo data
-      }
-
-      if (!data) {
-        data = MOCK_FLIGHTS[num] || generateMockFlight(num || 'XX000')
-        setFlightSource('mock')
-        setFlightSourceDetail('Using demo flight data because the live route did not return usable data.')
-      } else {
-        const source = data._source || 'unknown'
-        const detailMap = {
-          live: `Live flight data by ${data._provider || 'AviationStack'}.`,
-          cache: `Recently saved flight data by ${data._provider || 'AviationStack'}.`,
-          mock: 'Using demo flight data because no flight data key is configured.',
-          mock_error: `Using demo flight data after an API error: ${data._error || 'unknown error'}`,
-          mock_not_found: 'Using demo flight data because the live API returned no matching flight.',
-        }
-        setFlightSource(source)
-        setFlightSourceDetail(detailMap[source] || 'Using fallback flight data.')
-      }
-
-      setFlightData(data)
-      const r = calculateRights(data, claimType)
-      setRights(r)
-    } catch (e) {
-      setError('Could not fetch flight data. Showing demo data.')
-      const mock = MOCK_FLIGHTS[num] || generateMockFlight(num || 'XX000')
-      setFlightData(mock)
-      setFlightSource('mock')
-      setFlightSourceDetail('Using demo flight data after an unexpected error.')
-      setRights(calculateRights(mock, claimType))
-    } finally {
-      setLoading(false)
+    const sampleFlight = sample && getSampleFlight(num)
+    if (sampleFlight) {
+      showFlight(sampleFlight, 'sample', 'This is an example to show how ClaimAir works, not a real flight.')
+      return
     }
+
+    let status = 'unavailable'
+    let flight = null
+    try {
+      const params = new URLSearchParams({ flightNumber: num })
+      if (dt) params.set('date', dt)
+      const res = await fetch(`/api/flight?${params}`)
+      if (res.ok) flight = await res.json()
+      else if (res.status === 404 || res.status === 400) status = 'not_found'
+    } catch {
+      // Network problem — the visitor can still enter the details
+    }
+    if (request !== latestRequest.current) return // a newer search has started
+
+    if (flight?.departure) {
+      const cached = flight._source === 'cache'
+      showFlight(flight, cached ? 'cache' : 'live', `${cached ? 'Recently saved' : 'Live'} flight data by ${flight._provider || 'AviationStack'}.`)
+      return
+    }
+    setFlightSource(status)
+    setFlightSourceDetail(status === 'not_found' ? 'No matching flight was found.' : 'The flight data service did not respond.')
+    setLoading(false)
   }
 
   useEffect(() => {
@@ -164,17 +143,31 @@ export default function FlightResult() {
   }, [])
 
   useEffect(() => {
-    if (flightNum) fetchFlight(flightNum, date)
-    else setLoading(false)
-  }, [flightNum, date, claimType])
+    setSearchInput(flightNum)
+    setDateInput(date)
+    if (flightNum) {
+      fetchFlight(flightNum, date, isSample)
+    } else {
+      latestRequest.current++
+      setFlightData(null)
+      setFlightSource('idle')
+      setFlightSourceDetail('')
+      setLoading(false)
+    }
+  }, [flightNum, date, claimType, isSample])
 
   const handleSearch = () => {
-    const params = new URLSearchParams()
-    if (searchInput) params.set('flight', searchInput.toUpperCase().replace(/\s/g, ''))
-    if (dateInput)   params.set('date', dateInput)
+    const num = searchInput.toUpperCase().replace(/[\s-]/g, '')
+    if (!num) return
+    // Same search again: the address doesn't change, so fetch it directly
+    if (num === flightNum && dateInput === date && !isSample) {
+      fetchFlight(num, dateInput)
+      return
+    }
+    const params = new URLSearchParams({ flight: num })
+    if (dateInput) params.set('date', dateInput)
     params.set('type', claimType)
     navigate(`/flight-result?${params.toString()}`)
-    fetchFlight(searchInput.toUpperCase().replace(/\s/g, ''), dateInput)
   }
 
   const handleStartClaim = () => {
@@ -182,7 +175,7 @@ export default function FlightResult() {
     if (flightData) {
       params.set('flight', flightData.flight?.iata || '')
       params.set('date',   date || '')
-      params.set('type',   claimType)
+      params.set('type',   effectiveType(flightData, claimType))
       params.set('airline', flightData.airline?.iata || '')
       params.set('origin', flightData.departure?.iata || '')
       params.set('dest',   flightData.arrival?.iata || '')
@@ -237,24 +230,12 @@ export default function FlightResult() {
           </div>
         </motion.div>
 
-        {/* Error banner */}
-        <AnimatePresence>
-          {error && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-              style={{ padding: '10px 16px', background: 'var(--amber-bg)', border: '1px solid rgba(245,158,11,0.25)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--amber)', marginBottom: 20 }}
-            >
-              ⚠ {error}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         <div style={{ marginBottom: 20, padding: '14px 16px', background: 'white', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--text)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
             <div>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>Flight data source</div>
-              <div style={{ color: flightSource === 'live' || flightSource === 'cache' ? '#059669' : flightSource === 'error' ? '#dc2626' : '#d97706' }}>
-                {flightSource === 'live' ? 'Live' : flightSource === 'cache' ? 'Cached' : flightSource === 'mock' || flightSource === 'mock_error' || flightSource === 'mock_not_found' ? 'Demo fallback' : flightSource === 'loading' ? 'Loading…' : 'Idle'}
+              <div style={{ color: flightSource === 'live' || flightSource === 'cache' ? '#059669' : flightSource === 'unavailable' ? '#dc2626' : '#d97706' }}>
+                {SOURCE_LABELS[flightSource] || 'Idle'}
               </div>
             </div>
             <div style={{ flex: 1, minWidth: 260 }}>
@@ -278,9 +259,9 @@ export default function FlightResult() {
             <h2 style={{ fontFamily: 'Syne', fontSize: 22, marginBottom: 10 }}>Search for a flight</h2>
             <p style={{ color: 'var(--muted)', fontSize: 15 }}>Enter a flight number above to check delay status and compensation.</p>
             <div style={{ marginTop: 20, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              {['6E741', 'AI302', 'SG158', 'UK955'].map(f => (
-                <button key={f} onClick={() => { setSearchInput(f); navigate(`/flight-result?flight=${f}&type=${claimType}`) }}
-                  className="btn btn-secondary btn-sm">{f}</button>
+              {SAMPLE_FLIGHTS.slice(0, 4).map(f => (
+                <button key={f.flight} onClick={() => navigate(sampleFlightUrl(f))}
+                  className="btn btn-secondary btn-sm">{f.flight}</button>
               ))}
             </div>
             <p style={{ fontSize: 12, color: 'var(--muted-2)', marginTop: 10 }}>Try these sample flights</p>
@@ -297,6 +278,18 @@ export default function FlightResult() {
               <Skeleton w="100%" h={44} />
             </div>
           </div>
+        )}
+
+        {/* Not found: let the visitor enter the details */}
+        {!loading && !flightData && flightNum && (
+          <ManualFlightForm
+            key={`${flightNum}-${date}-${claimType}`}
+            flightNumber={flightNum}
+            claimType={claimType}
+            title={flightSource === 'not_found' ? `We couldn't find ${flightNum}` : "Flight lookup isn't available right now"}
+            message={`${flightSource === 'not_found' ? 'Check the flight number and date above, or enter' : 'Try again in a moment, or enter'} the details from your ticket to see what you may be owed.`}
+            onSubmit={flight => showFlight(flight, 'manual', 'Based on the details you entered.')}
+          />
         )}
 
         {/* Results */}

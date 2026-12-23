@@ -77,7 +77,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000)
 
-> **Note:** Without API keys the app works with mock flight data and template letters (no AI). Add keys to unlock full functionality.
+> **Note:** Without API keys you can use the sample flights, enter flight details by hand, and get template letters (no AI). Add keys to unlock full functionality.
 
 ---
 
