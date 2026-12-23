@@ -10,7 +10,7 @@ ClaimAir helps passengers check their compensation rights after flight delays, c
 
 - **Live flight lookup** — AviationStack API with 6-hour caching
 - **Rights calculator** — DGCA, EU261/2004, Montreal Convention, US DOT
-- **AI claim letters** — Groq (Llama 3.1) generates formal legal letters
+- **AI claim letters** — Groq (GPT-OSS 120B) generates formal legal letters
 - **6 claim types** — Delay, Cancellation, Baggage damage, Baggage lost, Denied boarding, Missed connection
 - **Multi-step claim wizard** — Expense tracking, photo uploads, evidence review
 - **Claims dashboard** — Real-time status tracking via Supabase
@@ -31,7 +31,7 @@ ClaimAir helps passengers check their compensation rights after flight delays, c
 | Auth        | Supabase Auth                     |
 | Storage     | Supabase Storage                  |
 | Backend     | Vercel Serverless Functions       |
-| AI          | Groq API (llama-3.1-8b-instant)   |
+| AI          | Groq API (openai/gpt-oss-120b)   |
 | Flight data | AviationStack API                 |
 | Email       | Resend                            |
 | Hosting     | Vercel                            |
@@ -107,6 +107,7 @@ Go to **Project → Settings → Environment Variables** and add:
 |---|---|
 | `VITE_SUPABASE_URL` | Your Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | Your Supabase anon key |
+| `AERODATABOX_KEY` | AeroDataBox key from RapidAPI (free plan, supports past dates) |
 | `AVIATIONSTACK_KEY` | AviationStack API key |
 | `GROQ_API_KEY` | Groq API key |
 | `RESEND_API_KEY` | Resend API key |
@@ -151,7 +152,7 @@ Click **Deploy** — live in ~2 minutes.
 | Supabase Storage | 1GB | Baggage photos + receipts |
 | Supabase Auth | 50,000 MAU | Effectively unlimited |
 | AviationStack | 500 req/month | Cached 6h so ~83 unique flights |
-| Groq API | Free tier | Fast Llama 3.1 inference |
+| Groq API | Free tier | Fast GPT-OSS inference |
 | Resend | 3,000 emails/month | Claim confirmations |
 | Vercel | Unlimited deploys | Hobby plan |
 

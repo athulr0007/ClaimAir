@@ -50,13 +50,41 @@ ${escalLine}
 
 Requirements:
 - Address the letter "To, Customer Relations Department, ${airlineName}"
-- State the date as today's date
+- Date the letter ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}
 - Reference the exact law clause
 - Demand response within 14 days of the letter date
 - End by mentioning consequences: DGCA AirSewa portal complaint, National Consumer Disputes Redressal Commission, and legal proceedings
 - Sign off with the passenger's name
 - Keep the letter between 250 and 400 words
 - Write plain paragraphs, no bullet points`
+}
+
+const LETTER_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
+
+async function askGroq(key, model, prompt) {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      max_completion_tokens: 3000, // includes the model's reasoning
+      reasoning_effort: 'low',
+      temperature: 0.4,
+      messages: [
+        {
+          role:    'system',
+          content: 'You are a consumer rights legal expert specialising in aviation law. Write formal, firm compensation demand letters that cite specific law clauses. Use only the facts you are given and never leave placeholders in brackets. Never use markdown. Plain text only.',
+        },
+        { role: 'user', content: prompt },
+      ],
+    }),
+  })
+  if (!response.ok) throw new Error(`Groq API error ${response.status}: ${await response.text()}`)
+
+  const choice = (await response.json()).choices?.[0]
+  const letter = choice?.message?.content?.trim()
+  if (!letter || choice.finish_reason === 'length') throw new Error('Incomplete response from Groq')
+  return letter
 }
 
 export default async function handler(req, res) {
@@ -86,40 +114,19 @@ export default async function handler(req, res) {
 
   try {
     const prompt = buildPrompt(claimData, letterType)
-    console.log(`[ClaimAir] Generating claim letter using Groq AI (llama-3.1-8b-instant) for flight ${claimData.flightNumber || ''}...`)
-
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${groqKey}`,
-        'Content-Type':  'application/json',
-      },
-      body: JSON.stringify({
-        model:       'llama-3.1-8b-instant',
-        max_tokens:  1200,
-        temperature: 0.4,
-        messages: [
-          {
-            role:    'system',
-            content: 'You are a consumer rights legal expert specialising in aviation law. Write formal, firm compensation demand letters that cite specific law clauses. Never use markdown. Plain text only.',
-          },
-          {
-            role:    'user',
-            content: prompt,
-          },
-        ],
-      }),
-    })
-
-    if (!response.ok) {
-      const errText = await response.text()
-      throw new Error(`Groq API error ${response.status}: ${errText}`)
+    let letter = null
+    let lastError = null
+    // Groq retires models from time to time, so keep a second one to fall back on
+    for (const model of LETTER_MODELS) {
+      try {
+        letter = await askGroq(groqKey, model, prompt)
+        break
+      } catch (e) {
+        lastError = e
+        console.error(`[ClaimAir] ${model} failed:`, e.message)
+      }
     }
-
-    const json = await response.json()
-    const letter = json.choices?.[0]?.message?.content?.trim()
-
-    if (!letter) throw new Error('Empty response from Groq')
+    if (!letter) throw lastError
 
     return res.status(200).json({ letter, _source: 'groq' })
   } catch (e) {

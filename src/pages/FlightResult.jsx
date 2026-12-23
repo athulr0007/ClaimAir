@@ -134,9 +134,9 @@ export default function FlightResult() {
       } else {
         const source = data._source || 'unknown'
         const detailMap = {
-          live: 'Using live AviationStack data from /api/flight.',
-          cache: 'Using cached flight data from Supabase.',
-          mock: 'Using demo flight data because no AviationStack key is configured.',
+          live: `Live flight data by ${data._provider || 'AviationStack'}.`,
+          cache: `Recently saved flight data by ${data._provider || 'AviationStack'}.`,
+          mock: 'Using demo flight data because no flight data key is configured.',
           mock_error: `Using demo flight data after an API error: ${data._error || 'unknown error'}`,
           mock_not_found: 'Using demo flight data because the live API returned no matching flight.',
         }
