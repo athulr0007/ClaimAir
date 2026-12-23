@@ -158,3 +158,30 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: none; opacity: 0
 .status-escalated { color: #7c3aed; }
 
 @media (max-width: 768px) { .container { padding: 0 16px; } .section { padding: 60px 0; } }
+
+/* ── Form layout and notes ── */
+.form-card { background: white; border: 1.5px solid var(--border); border-radius: var(--radius-xl); padding: 28px; margin-top: 24px; box-shadow: var(--shadow-sm); }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; align-items: end; }
+.expense-row { border: none; display: grid; grid-template-columns: 130px 120px 1fr 46px; gap: 8px; min-width: 0; }
+.back-link { background: none; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 6px 0; margin-bottom: 14px; }
+.note { font-size: 13px; line-height: 1.6; padding: 12px 16px; border-radius: var(--radius-md); background: var(--bg-2); border: 1px solid var(--border); color: var(--text-3); }
+.note-blue { background: var(--bg-3); border-color: var(--blue-border); }
+.note-amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+@media (max-width: 560px) {
+  .form-card { padding: 20px 16px; }
+  .expense-row { grid-template-columns: 1fr 1fr 46px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .expense-description { grid-column: 1 / 3; }
+  .expense-row > button { grid-column: 3; grid-row: 1; }
+  .toast-container { left: 16px; right: 16px; bottom: 16px; }
+  .toast { min-width: 0; max-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

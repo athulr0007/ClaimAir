@@ -1,32 +1,39 @@
-import React, { useState, useMemo, useRef } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
-import { motion, AnimatePresence, useInView } from 'framer-motion'
+import React, { useState, useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import { motion, AnimatePresence } from 'framer-motion'
 import { Search, Plus, TrendingUp, CheckCircle, Clock, FileText, Filter } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
 import ClaimCard from '../components/ClaimCard.jsx'
 import { useAuthContext, useToast } from '../App.jsx'
 import { useClaims } from '../hooks/useClaims.js'
-import { useCountUp } from '../hooks/useScrollAnimation.js'
 import { formatCurrency } from '../lib/rightsEngine.js'
 
-function MetricCard({ icon: Icon, label, value, color, trigger }) {
-  const num = useCountUp(typeof value === 'number' ? value : 0, 1800, trigger)
+function MetricCard({ icon: Icon, label, value, color }) {
   return (
-    <div style={{ background:'white', border:'1.5px solid var(--border)', borderRadius:'var(--radius-lg)', padding:'20px 24px', flex:1, minWidth:160, boxShadow:'var(--shadow-sm)' }}>
-      <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:12 }}>
-        <div style={{ width:34, height:34, borderRadius:9, background:`${color}15`, display:'flex', alignItems:'center', justifyContent:'center' }}>
-          <Icon size={16} color={color} />
-        </div>
+    <div style={{ background:'white', border:'1.5px solid var(--border)', borderRadius:'var(--radius-lg)', padding:'18px 20px', flex:'1 1 150px', boxShadow:'var(--shadow-sm)' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
+        <Icon size={16} color={color} />
         <span style={{ fontSize:13, color:'var(--muted)', fontWeight:500 }}>{label}</span>
       </div>
-      <div style={{ fontFamily:'JetBrains Mono', fontSize:24, fontWeight:700, color:'var(--text)' }}>
-        {label.toLowerCase().includes('rate') ? `${num}%` : num.toLocaleString('en-IN')}
-      </div>
+      <div style={{ fontFamily:'JetBrains Mono', fontSize:20, fontWeight:700, color:'var(--text)' }}>{value}</div>
     </div>
   )
 }
 
-const STATUS_FILTERS = ['All','Pending','Approved','Rejected','Draft','Submitted','Escalated']
+// Claims can be in different currencies, so add each one up separately
+const totals = (claims) => {
+  const sums = {}
+  for (const c of claims) {
+    const amount = Number(c.compensation_amount) || 0
+    if (amount) sums[c.currency || 'INR'] = (sums[c.currency || 'INR'] || 0) + amount
+    const costs = Number(c.out_of_pocket_total) || 0
+    if (costs) sums.INR = (sums.INR || 0) + costs
+  }
+  const prefix = claims.some(c => c.incident?.cash === 'upTo') ? 'Up to ' : ''
+  return prefix + (Object.entries(sums).map(([currency, sum]) => formatCurrency(sum, currency)).join(' + ') || '₹0')
+}
+
+const STATUS_FILTERS = { All:'all', 'Not sent':'draft', Sent:'submitted', 'Followed up':'escalated', Paid:'approved', Refused:'rejected' }
 const SORT_OPTIONS   = [
   { label:'Newest first',      fn:(a,b) => new Date(b.created_at)-new Date(a.created_at) },
   { label:'Oldest first',      fn:(a,b) => new Date(a.created_at)-new Date(b.created_at) },
@@ -34,44 +41,50 @@ const SORT_OPTIONS   = [
 ]
 
 export default function MyClaims() {
-  const { user }    = useAuthContext()
+  const { user, loading: authLoading } = useAuthContext()
   const toast       = useToast()
-  const navigate    = useNavigate()
-  const { claims, loading, updateClaim, deleteClaim } = useClaims(user)
-  const statsRef    = useRef(null)
-  const statsInView = useInView(statsRef, { once:true })
+  const { claims, loading, error, onDevice, refetch, updateClaim, deleteClaim, importLocalClaims } = useClaims(user, authLoading)
+  const [importing, setImporting] = useState(false)
 
   const [statusFilter, setStatusFilter] = useState('All')
   const [sortIdx,      setSortIdx]      = useState(0)
   const [query,        setQuery]        = useState('')
 
-  const totalClaimed   = claims.reduce((s,c) => s + (Number(c.compensation_amount)||0), 0)
-  const totalRecovered = claims.filter(c => c.status==='approved').reduce((s,c) => s + (Number(c.compensation_amount)||0), 0)
-  const successRate    = claims.length ? Math.round((claims.filter(c=>c.status==='approved').length/claims.length)*100) : 0
-  const activeClaims   = claims.filter(c => !['closed','draft'].includes(c.status)).length
+  const paid    = claims.filter(c => c.status === 'approved')
+  const waiting = claims.filter(c => ['submitted','pending','escalated'].includes(c.status))
 
   const filtered = useMemo(() => claims
-    .filter(c => statusFilter==='All' || c.status===statusFilter.toLowerCase())
+    .filter(c => statusFilter==='All' || c.status===STATUS_FILTERS[statusFilter])
     .filter(c => { if (!query) return true; const q=query.toLowerCase(); return (c.flight_number||'').toLowerCase().includes(q)||(c.airline_name||'').toLowerCase().includes(q)||(c.pnr||'').toLowerCase().includes(q) })
     .sort(SORT_OPTIONS[sortIdx].fn)
   , [claims, statusFilter, sortIdx, query])
 
   const handleStatusUpdate = async (id, status) => {
-    const { error } = await updateClaim(id, { status })
-    if (error) toast('Failed to update status', 'error')
-    else toast(`Claim marked as ${status}`, 'success')
+    const { error: failed } = await updateClaim(id, { status })
+    if (failed) toast('The status could not be saved. Please try again.', 'error')
+    else toast(status === 'approved' ? 'Marked as paid' : 'Marked as refused', 'success')
   }
   const handleDelete = async (id) => {
-    const { error } = await deleteClaim(id)
-    if (error) toast('Failed to delete claim', 'error')
+    const { error: failed } = await deleteClaim(id)
+    if (failed) toast('The claim could not be deleted. Please try again.', 'error')
     else toast('Claim deleted', 'info')
   }
-  const handleNotesUpdate = async (id, notes) => { await updateClaim(id, { notes }) }
+  const handleNotesUpdate = async (id, notes) => {
+    const { error: failed } = await updateClaim(id, { notes })
+    if (failed) toast('Your note could not be saved', 'error')
+  }
+  const handleImport = async () => {
+    setImporting(true)
+    const { failed } = await importLocalClaims()
+    setImporting(false)
+    if (failed) toast(`${failed} claim${failed > 1 ? 's' : ''} could not be added. They are still saved in this browser.`, 'error')
+    else toast('Claims added to your account', 'success')
+  }
 
   return (
     <div className="page-wrapper" style={{ paddingTop:60, background:'var(--bg-2)', minHeight:'100vh' }}>
       <Navbar />
-      <div style={{ maxWidth:860, margin:'0 auto', padding:'40px 24px 80px' }}>
+      <div style={{ maxWidth:860, margin:'0 auto', padding:'40px 16px 80px' }}>
 
         {/* Header */}
         <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }}
@@ -86,13 +99,26 @@ export default function MyClaims() {
           </Link>
         </motion.div>
 
+        {user && onDevice > 0 && (
+          <div className="note note-blue" style={{ marginBottom:20, display:'flex', justifyContent:'space-between', alignItems:'center', gap:12, flexWrap:'wrap' }}>
+            <span>{onDevice} claim{onDevice > 1 ? 's' : ''} from before you signed in {onDevice > 1 ? 'are' : 'is'} saved in this browser.</span>
+            <button onClick={handleImport} disabled={importing} className="btn btn-primary btn-sm">{importing ? 'Adding...' : 'Add to my account'}</button>
+          </div>
+        )}
+
+        {error && (
+          <div className="note note-amber" role="alert" style={{ marginBottom:20, display:'flex', justifyContent:'space-between', alignItems:'center', gap:12, flexWrap:'wrap' }}>
+            <span>{error}</span>
+            <button onClick={refetch} className="btn btn-secondary btn-sm">Try again</button>
+          </div>
+        )}
+
         {/* Metrics */}
         {!loading && claims.length > 0 && (
-          <div ref={statsRef} style={{ display:'flex', gap:12, marginBottom:28, flexWrap:'wrap' }}>
-            <MetricCard icon={TrendingUp}  label="Total claimed"   value={totalClaimed}   color="var(--blue)"  trigger={statsInView} />
-            <MetricCard icon={CheckCircle} label="Total recovered" value={totalRecovered} color="var(--green)" trigger={statsInView} />
-            <MetricCard icon={TrendingUp}  label="Success rate"    value={successRate}    color="#d97706"      trigger={statsInView} />
-            <MetricCard icon={Clock}       label="Active claims"   value={activeClaims}   color="var(--red)"   trigger={statsInView} />
+          <div style={{ display:'flex', gap:12, marginBottom:28, flexWrap:'wrap' }}>
+            <MetricCard icon={TrendingUp}  label="Asked for"     value={totals(claims)}  color="var(--blue)" />
+            <MetricCard icon={CheckCircle} label="Paid"          value={totals(paid)}    color="#059669" />
+            <MetricCard icon={Clock}       label="Waiting reply" value={waiting.length}  color="#d97706" />
           </div>
         )}
 
@@ -102,15 +128,15 @@ export default function MyClaims() {
             <div style={{ display:'flex', gap:12, marginBottom:14, flexWrap:'wrap', alignItems:'center' }}>
               <div style={{ position:'relative', flex:1, minWidth:200 }}>
                 <Search size={15} color="var(--muted-2)" style={{ position:'absolute', left:14, top:'50%', transform:'translateY(-50%)', pointerEvents:'none' }} />
-                <input className="form-input" style={{ paddingLeft:38, height:40, fontSize:13 }} placeholder="Search flight, airline, PNR..." value={query} onChange={e => setQuery(e.target.value)} />
+                <input aria-label="Search claims" className="form-input" style={{ paddingLeft:38, height:40, fontSize:13 }} placeholder="Search flight, airline, PNR..." value={query} onChange={e => setQuery(e.target.value)} />
               </div>
-              <select className="form-select" style={{ width:170, height:40, fontSize:13 }} value={sortIdx} onChange={e => setSortIdx(Number(e.target.value))}>
+              <select aria-label="Sort claims" className="form-select" style={{ width:170, height:40, fontSize:13 }} value={sortIdx} onChange={e => setSortIdx(Number(e.target.value))}>
                 {SORT_OPTIONS.map((o,i) => <option key={i} value={i}>{o.label}</option>)}
               </select>
             </div>
             <div style={{ display:'flex', gap:6, marginBottom:20, flexWrap:'wrap' }}>
-              {STATUS_FILTERS.map(s => (
-                <button key={s} onClick={() => setStatusFilter(s)}
+              {Object.keys(STATUS_FILTERS).map(s => (
+                <button key={s} aria-pressed={statusFilter===s} onClick={() => setStatusFilter(s)}
                   style={{ padding:'5px 14px', borderRadius:999, fontSize:13, cursor:'pointer', transition:'all 0.18s', border:'1.5px solid var(--border)', background:statusFilter===s?'var(--blue)':'white', color:statusFilter===s?'white':'var(--muted)', fontWeight:statusFilter===s?700:500 }}
                 >{s}</button>
               ))}
@@ -126,7 +152,7 @@ export default function MyClaims() {
         )}
 
         {/* Empty state */}
-        {!loading && claims.length === 0 && (
+        {!loading && !error && claims.length === 0 && (
           <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }}
             style={{ textAlign:'center', padding:'80px 24px', background:'white', border:'1.5px solid var(--border)', borderRadius:'var(--radius-xl)', boxShadow:'var(--shadow-sm)' }}
           >
@@ -166,12 +192,12 @@ export default function MyClaims() {
         </AnimatePresence>
 
         {/* Not signed in note */}
-        {!user && (
+        {!user && !authLoading && (
           <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }}
             style={{ marginTop:20, padding:'14px 18px', background:'var(--bg-4)', border:'1.5px solid var(--blue-border)', borderRadius:'var(--radius-md)', fontSize:14, color:'var(--blue)', display:'flex', alignItems:'center', gap:10 }}
           >
             <FileText size={15} />
-            Claims saved locally. <Link to="/login" style={{ color:'var(--blue-dark)', fontWeight:700, textDecoration:'underline' }}>Sign in</Link> to sync across devices.
+            <span>Claims are saved in this browser only. <Link to="/login" style={{ color:'var(--blue-dark)', fontWeight:700, textDecoration:'underline' }}>Sign in</Link> to keep them in your account.</span>
           </motion.div>
         )}
       </div>

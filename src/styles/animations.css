@@ -24,11 +24,6 @@
 /* ── Grid drift ── */
 @keyframes grid-drift { 0% { background-position:0 0; } 100% { background-position:60px 60px; } }
 
-/* ── Marquee ── */
-@keyframes marquee { from { transform:translateX(0); } to { transform:translateX(-50%); } }
-.marquee-track { display:flex; width:max-content; animation:marquee 35s linear infinite; }
-.marquee-track:hover { animation-play-state:paused; }
-
 /* ── Bounce arrow ── */
 @keyframes bounce-down { 0%,100% { transform:translateY(0); opacity:0.5; } 50% { transform:translateY(9px); opacity:1; } }
 
@@ -53,9 +48,15 @@
 .btn-ripple::after { content:''; position:absolute; inset:0; background:rgba(255,255,255,0.15); border-radius:inherit; transform:scale(0); opacity:0; transition:transform 0.4s, opacity 0.4s; }
 .btn-ripple:active::after { transform:scale(2); opacity:1; transition:0s; }
 
-/* ── Print ── */
+/* ── Letter and printing ── */
+.letter-paper { background: white; border-radius: var(--radius-lg); border-top: 4px solid var(--blue); padding: 40px 48px; box-shadow: 0 8px 40px rgba(15,23,42,0.12); }
+.letter-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: 'DM Sans', sans-serif; font-size: 14px; line-height: 1.8; color: #1a1a1a; }
+.print-only { display: none; }
+@media (max-width: 560px) { .letter-paper { padding: 24px 18px; } }
 @media print {
-  body > * { display:none !important; }
-  .letter-print-area { display:block !important; }
-  body { background:white; color:black; }
+  body * { visibility: hidden; }
+  .letter-paper, .letter-paper * { visibility: visible; }
+  .letter-paper { position: absolute; inset: 0 0 auto 0; border: none; box-shadow: none; padding: 0; }
+  .no-print { display: none; }
+  .print-only { display: block; }
 }

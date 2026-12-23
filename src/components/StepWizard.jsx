@@ -9,7 +9,7 @@ export default function StepWizard({ steps, currentStep }) {
     <div style={{ marginBottom: 32 }}>
       {/* Progress bar */}
       <div style={{
-        height: 3, background: 'var(--bg)',
+        height: 3, background: 'var(--border)',
         borderRadius: 999, overflow: 'hidden', marginBottom: 20,
       }}>
         <motion.div
@@ -40,9 +40,8 @@ export default function StepWizard({ steps, currentStep }) {
               </div>
               <span style={{
                 fontSize: 11, fontWeight: active ? 600 : 400,
-                color: active ? 'var(--text)' : done ? 'var(--muted)' : 'var(--muted-2)',
+                color: active ? 'var(--text)' : 'var(--muted)',
                 textAlign: 'center', lineHeight: 1.3,
-                display: window.innerWidth < 480 ? 'none' : 'block',
               }}>
                 {step}
               </span>

@@ -5,18 +5,15 @@ import { formatDelay } from '../lib/rightsEngine.js'
 
 const statusConfig = {
   landed:    { label: 'Landed',    color: '#059669', bg: '#f0fdf4', border: '#bbf7d0', Icon: CheckCircle },
-  scheduled: { label: 'On time',   color: '#059669', bg: '#f0fdf4', border: '#bbf7d0', Icon: CheckCircle },
+  scheduled: { label: 'Scheduled',   color: '#059669', bg: '#f0fdf4', border: '#bbf7d0', Icon: CheckCircle },
   active:    { label: 'In flight', color: 'var(--blue)', bg: 'var(--bg-4)', border: 'var(--blue-border)', Icon: Plane },
   delayed:   { label: 'Delayed',   color: '#d97706', bg: '#fffbeb', border: '#fde68a', Icon: Clock },
   cancelled: { label: 'Cancelled', color: '#dc2626', bg: '#fef2f2', border: '#fecaca', Icon: XCircle },
   diverted:  { label: 'Diverted',  color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe', Icon: AlertTriangle },
 }
 
-const formatTime = (iso) => {
-  if (!iso) return '—'
-  try { return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }) }
-  catch { return '—' }
-}
+// Times arrive as local airport time, so show them as written instead of converting
+const formatTime = iso => /T(\d{2}:\d{2})/.exec(iso || '')?.[1] || '—'
 
 export default function FlightCard({ flightData }) {
   if (!flightData) return null
@@ -46,7 +43,7 @@ export default function FlightCard({ flightData }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}`, fontSize: 13, fontWeight: 700 }}>
           <StatusIcon size={13} />
-          {delay ? `Delayed ${delay}` : cfg.label}
+          {flight_status !== 'cancelled' && delay ? `Delayed ${delay}` : cfg.label}
         </div>
       </div>
 
@@ -72,7 +69,7 @@ export default function FlightCard({ flightData }) {
         {/* Times */}
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14, padding: '12px 16px', background: 'var(--bg-2)', borderRadius: 10 }}>
           <div>
-            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3, fontWeight: 600 }}>Scheduled</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3, fontWeight: 600 }}>Planned departure</div>
             <div style={{ fontFamily: 'JetBrains Mono', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{formatTime(departure?.scheduled)}</div>
           </div>
           {delay_minutes > 0 && (
@@ -82,7 +79,7 @@ export default function FlightCard({ flightData }) {
             </div>
           )}
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3, fontWeight: 600 }}>Actual</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 3, fontWeight: 600 }}>Actual departure</div>
             <div style={{ fontFamily: 'JetBrains Mono', fontSize: 15, fontWeight: 600, color: delay_minutes > 0 ? '#d97706' : 'var(--text)' }}>{formatTime(departure?.actual) || '—'}</div>
           </div>
         </div>

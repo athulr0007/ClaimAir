@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback } from 'react'
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useAuth } from './hooks/useAuth.js'
 
@@ -10,6 +10,7 @@ import ClaimForm      from './pages/ClaimForm.jsx'
 import LetterGenerator from './pages/LetterGenerator.jsx'
 import MyClaims       from './pages/MyClaims.jsx'
 import Profile        from './pages/Profile.jsx'
+import ResetPassword  from './pages/ResetPassword.jsx'
 
 // ─── Auth Context ──────────────────────────────────────────
 export const AuthContext = createContext(null)
@@ -40,6 +41,7 @@ function AnimatedRoutes() {
         <Route path="/claim/:id/edit"      element={<PageWrapper><ClaimForm /></PageWrapper>} />
         <Route path="/letter/:claimId"     element={<PageWrapper><LetterGenerator /></PageWrapper>} />
         <Route path="/my-claims"           element={<PageWrapper><MyClaims /></PageWrapper>} />
+        <Route path="/reset-password"      element={<PageWrapper><ResetPassword /></PageWrapper>} />
         <Route path="/profile"             element={<PageWrapper><Profile /></PageWrapper>} />
         <Route path="*"                    element={<PageWrapper><NotFound /></PageWrapper>} />
       </Routes>
@@ -67,7 +69,7 @@ function NotFound() {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
       <div style={{ fontSize: 64 }}>✈</div>
       <h1 style={{ fontFamily: 'Syne', fontSize: 32 }}>Page not found</h1>
-      <a href="/" className="btn btn-primary">Go home</a>
+      <Link to="/" className="btn btn-primary">Go home</Link>
     </div>
   )
 }
@@ -75,7 +77,7 @@ function NotFound() {
 // ─── Toast Component ───────────────────────────────────────
 function ToastContainer({ toasts, removeToast }) {
   return (
-    <div className="toast-container">
+    <div className="toast-container" role="status" aria-live="polite">
       <AnimatePresence>
         {toasts.map(t => (
           <motion.div
@@ -89,6 +91,7 @@ function ToastContainer({ toasts, removeToast }) {
             <span style={{ flex: 1 }}>{t.message}</span>
             <button
               onClick={() => removeToast(t.id)}
+              aria-label="Dismiss"
               style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: 0.6, color: 'inherit', fontSize: 16, padding: '0 4px' }}
             >×</button>
           </motion.div>

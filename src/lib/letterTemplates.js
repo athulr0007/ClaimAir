@@ -1,157 +1,128 @@
-const today = () => new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
+import { clauseFor, formatCurrency, formatDelay, getAirlineName } from './rightsEngine.js'
+import { locate } from './airports.js'
 
-const clauseMap = {
-  DGCA:     'DGCA Civil Aviation Requirements (CAR), Section 3, Series M Part IV',
-  EU261:    'European Union Regulation (EC) No 261/2004, Article 7',
-  Montreal: 'Montreal Convention 1999, Articles 17-22',
-  DOT:      '14 CFR Part 250 (US Department of Transportation)',
+const longDate = value => {
+  const date = value ? new Date(value) : new Date()
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
 }
 
-export const generateFallbackLetter = (claimData) => {
-  const {
-    passengerName = 'The Passenger',
-    flightNumber = '',
-    flightDate = '',
-    origin = '',
-    destination = '',
-    claimType = 'delay',
-    delayMinutes = 0,
-    pnr = '',
-    applicableLaw = 'DGCA',
-    compensationAmount = 0,
-    currency = 'INR',
-    expenses = [],
-    isEscalation = false,
-    airlineName = 'Airline',
-  } = claimData
+const REASONS = {
+  weather: 'bad weather', technical: 'a technical fault', atc: 'an air traffic control restriction',
+  security_risk: 'a security risk', staff: 'a staff shortage', overbooking: 'overbooking', document: 'a missing document', security: 'a security reason',
+}
+const DAMAGE = { damaged: 'damaged', lost: 'lost', delayed: 'delivered late', pilfered: 'opened and items taken from it' }
 
-  const clause = clauseMap[applicableLaw] || clauseMap['DGCA']
-  const delayHours = Math.floor(delayMinutes / 60)
-  const delayMins  = delayMinutes % 60
-  const delayStr = delayMinutes
-    ? `${delayHours > 0 ? delayHours + ' hour' + (delayHours > 1 ? 's' : '') : ''}${delayMins > 0 ? (delayHours > 0 ? ' and ' : '') + delayMins + ' minutes' : ''}`
-    : ''
-
-  const currSymbol = currency === 'INR' ? 'INR ' : currency === 'EUR' ? 'EUR ' : 'USD '
-  const amountStr  = `${currSymbol}${Number(compensationAmount).toLocaleString()}`
-  const expenseTotal = Array.isArray(expenses) ? expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0) : 0
-  const totalClaim = expenseTotal > 0
-    ? `${amountStr} in statutory compensation, plus INR ${expenseTotal.toLocaleString()} in documented out-of-pocket expenses`
-    : `${amountStr} in statutory compensation`
-
-  const escalationPara = isEscalation
-    ? `\nI am writing for the second time as my previous claim has gone unanswered beyond the 14-day response period. I am now formally escalating this matter and demand immediate resolution.\n`
-    : ''
-
-  if (claimType === 'delay' || claimType === 'cancellation' || claimType === 'missed_connection') {
-    const incidentDesc = claimType === 'cancellation'
-      ? 'the cancellation of my flight without adequate advance notice'
-      : claimType === 'missed_connection'
-      ? `a missed connection caused by a delay of ${delayStr} on the above flight`
-      : `an unacceptable delay of ${delayStr}`
-
-    return `To,
-Customer Relations Department
-${airlineName}
-
-Date: ${today()}
-
-Subject: Formal Compensation Claim — Flight ${flightNumber}, ${flightDate}
-
-Dear Sir/Madam,
-${escalationPara}
-I am writing to formally request compensation for ${incidentDesc} on Flight ${flightNumber}, operated on ${flightDate} from ${origin} to ${destination}.
-
-My booking reference (PNR) is: ${pnr || 'Available on request'}
-
-Under ${clause}, passengers are entitled to compensation when their flight is disrupted due to reasons within the airline's control. My flight meets the qualifying criteria under the applicable regulations.
-
-I hereby claim ${totalClaim}.${expenseTotal > 0 && Array.isArray(expenses) ? '\n\nBreakdown of out-of-pocket expenses:\n' + expenses.map(e => `  - ${e.description || e.category}: INR ${Number(e.amount).toLocaleString()}`).join('\n') : ''}
-
-I request that your airline responds to this claim within 14 days of the date of this letter. Should I not receive a satisfactory response within this period, I will be compelled to escalate this matter to the DGCA AirSewa complaint portal at airsewa.gov.in, the National Consumer Disputes Redressal Commission, and will explore all available legal remedies without further notice.
-
-I trust that ${airlineName} will handle this matter promptly and professionally.
-
-Yours sincerely,
-
-${passengerName}
-PNR: ${pnr || 'N/A'}
-Flight: ${flightNumber} | Date: ${flightDate} | Route: ${origin} to ${destination}`
+/** A saved claim row (from Supabase or this browser) as the facts a letter needs. */
+export const claimToLetterData = (claim) => {
+  const bag = claim.baggage_claims?.[0] || {}
+  return {
+    passengerName: claim.passenger_name || '',
+    flightNumber: claim.flight_number || '',
+    flightDate: claim.flight_date || '',
+    origin: claim.origin_iata || '',
+    destination: claim.destination_iata || '',
+    claimType: claim.claim_type,
+    delayMinutes: claim.delay_minutes || 0,
+    pnr: claim.pnr || '',
+    applicableLaw: claim.applicable_law || '',
+    compensationAmount: Number(claim.compensation_amount) || 0,
+    currency: claim.currency || 'INR',
+    airlineIata: claim.airline_iata || '',
+    airlineName: claim.airline_name || getAirlineName(claim.airline_iata),
+    incident: claim.incident || {},
+    expenses: (claim.expenses || []).map(e => ({ category: e.category, description: e.description, amount: Number(e.amount) || 0 })),
+    baggage: {
+      description: [bag.bag_color, bag.bag_brand, bag.bag_description].filter(Boolean).join(' '),
+      damageType: bag.damage_type || '', pirReference: bag.pir_reference || '', items: bag.items_damaged || '',
+    },
+    sentDate: claim.submitted_at || '',
   }
+}
 
-  if (claimType === 'baggage_damage' || claimType === 'baggage_lost') {
-    const baggageType = claimType === 'baggage_lost' ? 'loss' : 'damage'
-    return `To,
-Customer Relations Department
-${airlineName}
+/** The facts, the request and the next step. The AI letter and the template both use this. */
+export const letterFacts = (d) => {
+  const incident = d.incident || {}
+  const baggage = d.baggage || {}
+  const isBaggage = d.claimType === 'baggage_damage' || d.claimType === 'baggage_lost'
+  const india = [d.origin, d.destination].some(iata => locate({ iata }).country === 'IN')
+  const domestic = [d.origin, d.destination].every(iata => locate({ iata }).country === 'IN')
+  const facts = []
 
-Date: ${today()}
-
-Subject: Formal Claim for Baggage ${baggageType === 'loss' ? 'Loss' : 'Damage'} — Flight ${flightNumber}, ${flightDate}
-
-Dear Sir/Madam,
-${escalationPara}
-I am writing to formally claim compensation for the ${baggageType} of my checked baggage on Flight ${flightNumber}, operated on ${flightDate} from ${origin} to ${destination}.
-
-My booking reference (PNR) is: ${pnr || 'Available on request'}
-
-Under ${clause}, airlines are liable for checked baggage that is damaged or lost during carriage. The maximum liability under this convention is SDR 1,288 (approximately ${amountStr}).
-
-I am claiming ${totalClaim} for the ${baggageType} of my property.
-
-I request that your airline processes this claim and responds within 14 days. Failure to do so will result in escalation to the DGCA, the relevant consumer forum, and legal proceedings if necessary.
-
-Yours sincerely,
-
-${passengerName}
-PNR: ${pnr || 'N/A'}
-Flight: ${flightNumber} | Date: ${flightDate} | Route: ${origin} to ${destination}`
+  if (d.claimType === 'delay') facts.push(`The flight was delayed${d.delayMinutes ? ` by ${formatDelay(d.delayMinutes)}` : ''}.`)
+  if (d.claimType === 'cancellation') {
+    facts.push('The flight was cancelled.')
+    if (incident.notice === 'under24h') facts.push('I was told less than 24 hours before departure.')
+    if (incident.notice === 'under14d') facts.push('I was told between 24 hours and 14 days before departure.')
   }
-
-  if (claimType === 'denied_boarding') {
-    return `To,
-Customer Relations Department
-${airlineName}
-
-Date: ${today()}
-
-Subject: Formal Compensation Claim — Denied Boarding, Flight ${flightNumber}, ${flightDate}
-
-Dear Sir/Madam,
-${escalationPara}
-I am writing to formally request compensation following my involuntary denial of boarding on Flight ${flightNumber} on ${flightDate} from ${origin} to ${destination}, despite holding a confirmed reservation.
-
-My booking reference (PNR) is: ${pnr || 'Available on request'}
-
-Under ${clause}, airlines are required to seek volunteers before involuntarily denying boarding to passengers. When passengers are involuntarily denied boarding, they are entitled to statutory compensation.
-
-I am claiming ${totalClaim}.
-
-I request your airline to respond within 14 days of receipt of this letter. Failing an adequate response, I will escalate this matter to the DGCA AirSewa portal and the appropriate consumer redressal authority.
-
-Yours sincerely,
-
-${passengerName}
-PNR: ${pnr || 'N/A'}
-Flight: ${flightNumber} | Date: ${flightDate} | Route: ${origin} to ${destination}`
+  if (d.claimType === 'missed_connection') facts.push('I missed a connecting flight on the same booking because of a disruption to this flight.')
+  if (d.claimType === 'denied_boarding') facts.push('I was refused boarding against my will although I held a confirmed booking.')
+  if (isBaggage) {
+    facts.push(`My checked bag${baggage.description ? ` (${baggage.description})` : ''} was ${DAMAGE[baggage.damageType] || (d.claimType === 'baggage_lost' ? 'lost' : 'damaged')}.`)
+    if (baggage.items) facts.push(`Items affected: ${baggage.items}.`)
+    if (baggage.pirReference) facts.push(`Property Irregularity Report reference: ${baggage.pirReference}.`)
   }
+  if (incident.arrivalLateHours) facts.push(`I reached my final destination ${incident.arrivalLateHours} hours late.`)
+  if (incident.altFlight === true) facts.push(`The airline put me on another flight${incident.altHours ? ` leaving ${incident.altHours} hours after the original time` : ''}.`)
+  if (incident.altFlight === false) facts.push('I did not take another flight from the airline.')
+  if (REASONS[incident.reason]) facts.push(`The reason given was ${REASONS[incident.reason]}.`)
+  if (incident.offeredMeals === false) facts.push('The airline did not offer me meals or a hotel while I waited.')
 
-  return `To,
-Customer Relations Department
-${airlineName}
+  const asks = []
+  if (incident.cash === 'upTo') asks.push(`the compensation set by that rule, up to ${formatCurrency(d.compensationAmount, d.currency)}`)
+  else if (incident.cash === 'byRule') asks.push('the compensation set by that rule')
+  else if (d.compensationAmount > 0) {
+    asks.push(isBaggage
+      ? `${formatCurrency(d.compensationAmount, d.currency)} for my loss`
+      : `${formatCurrency(d.compensationAmount, d.currency)} in compensation`)
+  } else if (isBaggage) asks.push('payment for the full value of my loss')
 
-Date: ${today()}
+  const india6h = d.applicableLaw === 'DGCA' && domestic && d.claimType === 'delay' && d.delayMinutes > 360
+  if (d.applicableLaw === 'DGCA' && ['cancellation', 'missed_connection'].includes(d.claimType) && incident.altFlight !== true) asks.push('a full refund of the ticket')
+  else if (d.applicableLaw !== 'DOT' && ['cancellation', 'denied_boarding'].includes(d.claimType) && incident.altFlight === false) asks.push('a full refund of the ticket')
+  if ((india6h || (d.applicableLaw === 'DOT' && !isBaggage && d.claimType !== 'denied_boarding')) && incident.altFlight !== true) asks.push('a full refund if I did not travel')
 
-Subject: Formal Compensation Claim — Flight ${flightNumber}, ${flightDate}
+  const expenses = (d.expenses || []).filter(e => Number(e.amount) > 0)
+  const expenseTotal = expenses.reduce((sum, e) => sum + Number(e.amount), 0)
+  if (expenseTotal) asks.push(`₹${expenseTotal.toLocaleString('en-IN')} for costs I paid because of the disruption`)
+  if (!asks.length) asks.push('the assistance and remedies due to me, and a written explanation of the cause')
 
-Dear Sir/Madam,
+  const escalation = {
+    EU261: 'the national enforcement body for air passenger rights in the country concerned',
+    UK261: 'the airline\'s approved dispute resolution body or the UK Civil Aviation Authority',
+    DOT: 'the US Department of Transportation\'s Office of Aviation Consumer Protection',
+  }[d.applicableLaw] || (india ? 'the AirSewa portal and, if needed, the District Consumer Disputes Redressal Commission' : 'the competent court')
 
-I am writing to formally request compensation in relation to Flight ${flightNumber} on ${flightDate} from ${origin} to ${destination}. My booking reference is ${pnr || 'available on request'}.
+  return {
+    clause: clauseFor(d.applicableLaw, d.claimType),
+    facts, asks, expenses, escalation,
+    today: longDate(),
+    flightDate: longDate(d.flightDate) || d.flightDate,
+    sentDate: d.sentDate ? longDate(d.sentDate) : '',
+  }
+}
 
-Under ${clause}, I am entitled to compensation of ${totalClaim}.
+const joinAsks = asks => asks.length > 1 ? `${asks.slice(0, -1).join(', ')} and ${asks[asks.length - 1]}` : asks[0]
+export { joinAsks }
 
-Please respond within 14 days.
+export const letterSubject = (d, isEscalation) =>
+  `${isEscalation ? 'Second request: ' : ''}Claim for flight ${d.flightNumber}, ${longDate(d.flightDate) || d.flightDate}${d.pnr ? `, PNR ${d.pnr}` : ''}`
 
-Yours sincerely,
-${passengerName}`
+/** Used when the AI letter isn't available. */
+export const generateFallbackLetter = (d) => {
+  const f = letterFacts(d)
+  const paragraphs = [
+    `To,\nCustomer Relations Department\n${d.airlineName || 'The airline'}`,
+    `Date: ${f.today}`,
+    `Subject: ${letterSubject(d, d.isEscalation)}`,
+    'Dear Sir or Madam,',
+    d.isEscalation && `I wrote to you${f.sentDate ? ` on ${f.sentDate}` : ''} about this claim and have not received a satisfactory reply. This is my second request.`,
+    `I was booked on flight ${d.flightNumber} from ${d.origin} to ${d.destination} on ${f.flightDate}.${d.pnr ? ` My booking reference (PNR) is ${d.pnr}.` : ''}`,
+    f.facts.join(' '),
+    `${f.clause ? `Under ${f.clause}, I` : 'I'} request ${joinAsks(f.asks)}.`,
+    f.expenses.length && `My costs were:\n${f.expenses.map(e => `${e.description || e.category}: ₹${e.amount.toLocaleString('en-IN')}`).join('\n')}`,
+    'If you believe the cause was outside your control, please tell me what it was and what you did to avoid it.',
+    `Please reply within 14 days of the date of this letter. If we cannot settle this, I will take it to ${f.escalation}.`,
+    `Yours faithfully,\n\n${d.passengerName}`,
+  ]
+  return paragraphs.filter(Boolean).join('\n\n')
 }

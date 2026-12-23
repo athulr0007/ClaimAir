@@ -1,262 +1,207 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeft, Sparkles, AlertCircle } from 'lucide-react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { useParams, useSearchParams, useNavigate, useLocation, Link } from 'react-router-dom'
+import { ArrowLeft, Sparkles, Check, Pencil } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
 import LetterPreview from '../components/LetterPreview.jsx'
-import { useAuthContext } from '../App.jsx'
-import { useToast } from '../App.jsx'
-import { getClaimById, saveLetter, updateClaim } from '../lib/supabase.js'
-import { generateFallbackLetter } from '../lib/letterTemplates.js'
-import { getAirlineName } from '../lib/rightsEngine.js'
+import { useAuthContext, useToast } from '../App.jsx'
+import { getClaimById, saveLetter, updateLetter, updateClaim } from '../lib/supabase.js'
+import { localClaims } from '../lib/localClaims.js'
+import { claimToLetterData, generateFallbackLetter } from '../lib/letterTemplates.js'
+import { CLAIM_TYPE_LABELS } from '../lib/rightsEngine.js'
 
-const CLAIM_TYPE_LABELS = {
-  delay: 'Flight Delay', cancellation: 'Cancellation',
-  baggage_damage: 'Baggage Damage', baggage_lost: 'Baggage Lost',
-  denied_boarding: 'Denied Boarding', missed_connection: 'Missed Connection',
-}
+const REPLY_DAYS = 14
+const newest = (letters, type) => (letters || [])
+  .filter(l => (l.letter_type || 'initial') === type)
+  .sort((a, b) => new Date(b.generated_at) - new Date(a.generated_at))[0]
 
 export default function LetterGenerator() {
-  const { claimId }        = useParams()
-  const [searchParams]     = useSearchParams()
-  const navigate           = useNavigate()
-  const { user }           = useAuthContext()
-  const toast              = useToast()
+  const { claimId }    = useParams()
+  const [searchParams] = useSearchParams()
+  const location       = useLocation()
+  const navigate       = useNavigate()
+  const { user, loading: authLoading } = useAuthContext()
+  const toast          = useToast()
+  const userId         = user?.id
 
-  const [letter,       setLetter]       = useState('')
-  const [displayed,    setDisplayed]    = useState('')
-  const [isGenerating, setIsGenerating] = useState(false)
-  const [isTyping,     setIsTyping]     = useState(false)
-  const [claimData,    setClaimData]    = useState(null)
-  const [error,        setError]        = useState(null)
-  const [letterType,   setLetterType]   = useState('initial')
-  const typingRef = useRef(null)
+  const [claim,      setClaim]      = useState(null)
+  const [loadState,  setLoadState]  = useState('loading') // loading | ready | missing | failed
+  const [type,       setType]       = useState(searchParams.get('escalate') === 'true' ? 'escalation' : 'initial')
+  const [writing,    setWriting]    = useState(false)
+  const [shown,      setShown]      = useState(null) // text revealed so far, or null when complete
+  const [notice,     setNotice]     = useState('')
+  const [marking,    setMarking]    = useState(false)
+  const typing = useRef(null)
+  const alive  = useRef(true)
 
-  // Build claimData from URL params + fetched claim
-  const fromParams = {
-    flightNumber:       (searchParams.get('flight') || '').toUpperCase(),
-    flightDate:         searchParams.get('date') || '',
-    origin:             searchParams.get('origin') || '',
-    destination:        searchParams.get('dest') || '',
-    claimType:          searchParams.get('type') || 'delay',
-    delayMinutes:       Number(searchParams.get('delay') || 0),
-    pnr:                searchParams.get('pnr') || '',
-    applicableLaw:      searchParams.get('law') || 'DGCA',
-    compensationAmount: Number(searchParams.get('amount') || 0),
-    currency:           searchParams.get('currency') || 'INR',
-    passengerName:      decodeURIComponent(searchParams.get('name') || ''),
-    airlineIata:        searchParams.get('airline') || '',
-    airlineName:        getAirlineName(searchParams.get('airline') || ''),
-    isEscalation:       searchParams.get('escalate') === 'true',
+  const letter = newest(claim?.generated_letters, type)
+  const daysSinceSent = claim?.submitted_at ? Math.floor((Date.now() - new Date(claim.submitted_at)) / 86400000) : null
+  const canEscalate = daysSinceSent != null && daysSinceSent >= REPLY_DAYS
+
+  const stopTyping = () => { clearInterval(typing.current); setShown(null) }
+
+  const reveal = (text) => {
+    clearInterval(typing.current)
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setShown(null)
+    let i = 0
+    setShown('')
+    typing.current = setInterval(() => {
+      i += 12
+      if (i >= text.length) stopTyping()
+      else setShown(text.slice(0, i))
+    }, 20)
   }
+
+  const write = useCallback(async (source, letterType) => {
+    setWriting(true)
+    setNotice('')
+    clearInterval(typing.current)
+    setShown(null)
+    const claimData = claimToLetterData(source)
+    let text = null
+    try {
+      const res = await fetch('/api/letter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ claimData, letterType }),
+      })
+      if (res.ok) text = (await res.json()).letter
+    } catch { /* fall through to the template */ }
+    const fromTemplate = !text
+    if (fromTemplate) text = generateFallbackLetter({ ...claimData, isEscalation: letterType === 'escalation' })
+
+    const row = {
+      letter_text: text, letter_type: letterType, generated_at: new Date().toISOString(),
+      version: (source.generated_letters || []).filter(l => (l.letter_type || 'initial') === letterType).length + 1,
+    }
+    let saved = { ...row, id: crypto.randomUUID() }
+    let failed = false
+    if (userId) {
+      const { data, error } = await saveLetter({ ...saved, claim_id: source.id })
+      if (error) failed = true
+      else saved = data
+    } else localClaims.update(source.id, { generated_letters: [...(source.generated_letters || []), saved] })
+
+    if (!alive.current) return
+    setClaim(c => ({ ...c, generated_letters: [...(c.generated_letters || []), saved] }))
+    setWriting(false)
+    setNotice([
+      fromTemplate && 'The AI writer could not be reached, so this letter uses our standard template. Choose "Write again" to retry.',
+      failed && 'This letter could not be saved to your account. Copy or download it before you leave.',
+    ].filter(Boolean).join(' '))
+    reveal(text)
+  }, [userId])
 
   useEffect(() => {
-    const init = async () => {
-      let data = { ...fromParams }
-
-      // Try to fetch from Supabase
-      if (claimId && user) {
-        const { data: claim } = await getClaimById(claimId)
-        if (claim) {
-          data = {
-            ...data,
-            flightNumber:       claim.flight_number       || data.flightNumber,
-            flightDate:         claim.flight_date         || data.flightDate,
-            origin:             claim.origin_iata         || data.origin,
-            destination:        claim.destination_iata    || data.destination,
-            claimType:          claim.claim_type          || data.claimType,
-            delayMinutes:       claim.delay_minutes       || data.delayMinutes,
-            pnr:                claim.pnr                 || data.pnr,
-            applicableLaw:      claim.applicable_law      || data.applicableLaw,
-            compensationAmount: claim.compensation_amount || data.compensationAmount,
-            currency:           claim.currency            || data.currency,
-            passengerName:      claim.passenger_name      || data.passengerName,
-            airlineIata:        claim.airline_iata        || data.airlineIata,
-            airlineName:        getAirlineName(claim.airline_iata) || data.airlineName,
-            expenses:           claim.expenses            || [],
-
-            // Check for existing letter
-            existingLetter: claim.generated_letters?.[0]?.letter_text || null,
-          }
-        }
-      }
-
-      setClaimData(data)
-
-      // If existing letter found, show it without regenerating
-      if (data.existingLetter && !fromParams.isEscalation) {
-        setLetterType('initial')
-        typewriterReveal(data.existingLetter)
-      } else {
-        // Auto-generate on mount
-        generateLetter(data, fromParams.isEscalation ? 'escalation' : 'initial')
+    if (authLoading) return
+    let stale = false
+    alive.current = true
+    const load = async () => {
+      const { data, error } = await (userId ? getClaimById(claimId) : { data: localClaims.get(claimId) })
+      if (stale) return
+      if (!data) { setLoadState(error ? 'failed' : 'missing'); return }
+      setClaim(data)
+      setLoadState('ready')
+      const fresh = location.state?.fresh
+      if (fresh) navigate(`${location.pathname}${location.search}`, { replace: true, state: null }) // a reload must not write another one
+      if (fresh || !newest(data.generated_letters, 'initial')) {
+        setType('initial')
+        write(data, 'initial')
+      } else if (type === 'escalation' && !newest(data.generated_letters, 'escalation')) {
+        const sent = data.submitted_at && Date.now() - new Date(data.submitted_at) >= REPLY_DAYS * 86400000
+        if (sent) write(data, 'escalation')
+        else setType('initial')
       }
     }
-    init()
-  }, [claimId])
+    load()
+    return () => { stale = true; alive.current = false; clearInterval(typing.current) }
+  }, [claimId, authLoading, userId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Typewriter reveal
-  const typewriterReveal = (text) => {
-    setLetter(text)
-    setDisplayed('')
-    setIsTyping(true)
-    let i = 0
-    typingRef.current = setInterval(() => {
-      i++
-      setDisplayed(text.slice(0, i))
-      if (i >= text.length) {
-        clearInterval(typingRef.current)
-        setIsTyping(false)
-      }
-    }, 12)
+  const openTab = (next) => {
+    if (next === type) return
+    stopTyping()
+    setNotice('')
+    setType(next)
+    if (!newest(claim.generated_letters, next)) write(claim, next)
   }
 
-  useEffect(() => () => { if (typingRef.current) clearInterval(typingRef.current) }, [])
-
-  const generateLetter = async (data = claimData, type = letterType) => {
-    if (!data) return
-    setIsGenerating(true)
-    setDisplayed('')
-    setLetter('')
-    setError(null)
-
-    try {
-      // Try serverless API (Groq)
-      let generatedLetter = null
-      try {
-        const res = await fetch('/api/letter', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ claimData: { ...data, isEscalation: type === 'escalation' }, letterType: type }),
-        })
-        if (res.ok) {
-          const json = await res.json()
-          if (json.letter) generatedLetter = json.letter
-        }
-      } catch {
-        // API unavailable — use fallback
+  const markSent = async () => {
+    setMarking(true)
+    const now = new Date().toISOString()
+    const updates = type === 'escalation' ? { status: 'escalated' } : { status: 'submitted', submitted_at: now }
+    if (userId) {
+      const { error } = await updateClaim(claimId, updates)
+      if (error) {
+        setMarking(false)
+        toast('This could not be saved. Please try again.', 'error')
+        return
       }
-
-      // Fallback to template
-      if (!generatedLetter) {
-        await new Promise(r => setTimeout(r, 2000)) // simulate generation delay
-        generatedLetter = generateFallbackLetter({ ...data, isEscalation: type === 'escalation' })
-      }
-
-      setIsGenerating(false)
-      setLetterType(type)
-      typewriterReveal(generatedLetter)
-
-      // Save to Supabase
-      if (claimId && user) {
-        const existingLetters = data.existingLetter ? 1 : 0
-        await saveLetter({
-          claim_id:    claimId,
-          letter_text: generatedLetter,
-          letter_type: type,
-          version:     existingLetters + 1,
-          generated_at: new Date().toISOString(),
-        })
-        if (type !== 'escalation') {
-          await updateClaim(claimId, { status: 'submitted', submitted_at: new Date().toISOString() })
-        } else {
-          await updateClaim(claimId, { status: 'escalated' })
-        }
-        toast('Letter saved to your account', 'success')
-      }
-    } catch (e) {
-      setIsGenerating(false)
-      setError('Generation failed. Using template letter.')
-      const fallback = generateFallbackLetter({ ...data, isEscalation: type === 'escalation' })
-      typewriterReveal(fallback)
-    }
+      if (letter?.id) await updateLetter(letter.id, { sent_at: now })
+    } else localClaims.update(claimId, updates)
+    toast(type === 'escalation' ? 'Marked as sent' : `Marked as sent. We'll offer a follow-up letter if ${REPLY_DAYS} days pass without a reply.`, 'success')
+    navigate('/my-claims')
   }
 
-  const handleRegenerate = () => generateLetter(claimData, letterType)
-
-  const handleEscalate = () => {
-    setLetterType('escalation')
-    generateLetter(claimData, 'escalation')
-  }
+  const alreadySent = claim && (type === 'escalation' ? claim.status === 'escalated' : !!claim.submitted_at)
 
   return (
     <div className="page-wrapper" style={{ paddingTop: 60, background: 'var(--bg-2)' }}>
       <Navbar />
+      <main style={{ maxWidth: 712, margin: '0 auto', padding: '40px 16px 80px' }}>
+        <Link to="/my-claims" className="back-link"><ArrowLeft size={14} /> My claims</Link>
 
-      <div style={{ maxWidth: 760, margin: '0 auto', padding: '40px 24px 80px' }}>
-        {/* Header */}
-        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} style={{ marginBottom: 28 }}>
-          <button onClick={() => navigate(-1)} style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, padding: 0, marginBottom: 16 }}>
-            <ArrowLeft size={14} /> Back
-          </button>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
-            <div>
-              <h1 style={{ fontFamily: 'Syne', fontSize: 26, fontWeight: 800, marginBottom: 4 }}>
-                {letterType === 'escalation' ? '⚡ Escalation letter' : '📄 Claim letter'}
-              </h1>
-              {claimData && (
-                <p style={{ fontSize: 14, color: 'var(--muted)' }}>
-                  {claimData.flightNumber} · {CLAIM_TYPE_LABELS[claimData.claimType] || claimData.claimType}
-                  {claimData.passengerName ? ` · ${claimData.passengerName}` : ''}
-                </p>
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {letterType !== 'escalation' && (
-                <motion.button whileTap={{ scale: 0.97 }} onClick={handleEscalate} disabled={isGenerating || isTyping} className="btn btn-ghost btn-sm" style={{ gap: 6 }}>
-                  ⚡ Generate escalation
-                </motion.button>
-              )}
-              <motion.button whileTap={{ scale: 0.97 }} onClick={handleRegenerate} disabled={isGenerating || isTyping} className="btn btn-secondary btn-sm" style={{ gap: 6 }}>
-                <Sparkles size={14} /> Regenerate
-              </motion.button>
-            </div>
+        {loadState === 'loading' && <div className="skeleton" style={{ height: 420, borderRadius: 'var(--radius-lg)' }} />}
+
+        {(loadState === 'missing' || loadState === 'failed') && (
+          <div className="form-card" style={{ textAlign: 'center' }}>
+            <h1 style={{ fontSize: 22, marginBottom: 8 }}>{loadState === 'missing' ? 'Claim not found' : 'This letter could not be loaded'}</h1>
+            <p style={{ color: 'var(--muted)', marginBottom: 20 }}>
+              {loadState === 'missing' ? 'It may have been deleted, or saved in another account or browser.' : 'Check your connection and reload the page.'}
+            </p>
+            <Link to="/flight-result" className="btn btn-primary">Check a flight</Link>
           </div>
-        </motion.div>
-
-        {/* Letter type tabs */}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
-          {['initial', 'escalation'].map(type => (
-            <button key={type} onClick={() => { if (type !== letterType) { setLetterType(type); generateLetter(claimData, type) } }}
-              style={{
-                padding: '6px 16px', borderRadius: 999, fontSize: 13, cursor: 'pointer', border: '1px solid var(--border-2)',
-                background: letterType === type ? 'var(--blue)' : 'transparent',
-                color: letterType === type ? 'white' : 'var(--muted)',
-                fontWeight: letterType === type ? 600 : 400, transition: 'all 0.2s',
-              }}
-            >
-              {type === 'initial' ? '📄 Initial claim' : '⚡ Escalation'}
-            </button>
-          ))}
-        </div>
-
-        {/* Error banner */}
-        <AnimatePresence>
-          {error && (
-            <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-              style={{ display: 'flex', gap: 10, padding: '12px 16px', background: 'var(--amber-bg)', border: '1px solid rgba(245,158,11,0.25)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--amber)', marginBottom: 20 }}
-            >
-              <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-              {error}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Letter */}
-        <LetterPreview
-          letter={displayed}
-          claimData={claimData}
-          onRegenerate={handleRegenerate}
-          isGenerating={isGenerating}
-        />
-
-        {/* Typing indicator */}
-        {isTyping && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ textAlign: 'center', marginTop: 12, fontSize: 12, color: 'var(--muted)' }}>
-            ✍ Writing your letter...
-          </motion.div>
         )}
-      </div>
+
+        {loadState === 'ready' && claim && (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+              <div>
+                <h1 style={{ fontSize: 26, fontWeight: 800, marginBottom: 4 }}>{type === 'escalation' ? 'Follow-up letter' : 'Your claim letter'}</h1>
+                <p style={{ fontSize: 14, color: 'var(--muted)' }}>{claim.flight_number} · {CLAIM_TYPE_LABELS[claim.claim_type]} · {claim.passenger_name}</p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <Link to={`/claim/${claimId}/edit`} className="btn btn-ghost btn-sm"><Pencil size={13} /> Edit claim</Link>
+                <button onClick={() => write(claim, type)} disabled={writing} className="btn btn-secondary btn-sm"><Sparkles size={14} /> Write again</button>
+              </div>
+            </div>
+
+            {(canEscalate || newest(claim.generated_letters, 'escalation')) && (
+              <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+                {[['initial', 'First letter'], ['escalation', 'Follow-up']].map(([value, label]) => (
+                  <button key={value} onClick={() => openTab(value)} disabled={writing} aria-pressed={type === value}
+                    className={`btn btn-sm ${type === value ? 'btn-primary' : 'btn-secondary'}`} style={{ borderRadius: 999 }}>{label}</button>
+                ))}
+              </div>
+            )}
+
+            {notice && <p className="note note-amber" role="status" style={{ marginBottom: 16 }}>{notice}</p>}
+
+            <LetterPreview claim={claim} letter={letter?.letter_text || ''} shown={shown} isWriting={writing} isEscalation={type === 'escalation'} />
+
+            {letter && !writing && (
+              <div className="form-card" style={{ marginTop: 16 }}>
+                <h2 style={{ fontSize: 16, marginBottom: 6 }}>{alreadySent ? 'Sent' : 'After you send it'}</h2>
+                <p style={{ fontSize: 14, color: 'var(--muted)', marginBottom: alreadySent ? 0 : 14 }}>
+                  {alreadySent
+                    ? type === 'escalation' ? 'You marked this follow-up as sent.'
+                      : `You marked this as sent ${daysSinceSent === 0 ? 'today' : `${daysSinceSent} day${daysSinceSent === 1 ? '' : 's'} ago`}. ${canEscalate ? 'If the airline has not replied, open the follow-up above.' : `You can write a follow-up in ${REPLY_DAYS - daysSinceSent} day${REPLY_DAYS - daysSinceSent === 1 ? '' : 's'} if there is no reply.`}`
+                    : 'Mark it as sent so ClaimAir can count the 14 days the airline has to reply.'}
+                </p>
+                {!alreadySent && <button onClick={markSent} disabled={marking} className="btn btn-primary"><Check size={15} /> I've sent this letter</button>}
+              </div>
+            )}
+          </>
+        )}
+      </main>
     </div>
   )
 }

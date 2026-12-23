@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { User, Shield, Trash2, Save, ArrowLeft } from 'lucide-react'
+import { User, Trash2, Save, ArrowLeft } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
 import { useAuthContext, useToast } from '../App.jsx'
-import { updateProfile } from '../lib/supabase.js'
+import { updateProfile, deleteAccount } from '../lib/supabase.js'
+import { localClaims } from '../lib/localClaims.js'
 
 function Section({ title, icon, children, danger=false }) {
   return (
@@ -19,18 +20,20 @@ function Section({ title, icon, children, danger=false }) {
 }
 
 export default function Profile() {
-  const { user, profile, signOut, refreshProfile } = useAuthContext()
+  const { user, profile, profileFailed, loading, signOut, refreshProfile } = useAuthContext()
   const toast    = useToast()
   const navigate = useNavigate()
   const [saving,   setSaving]   = useState(false)
   const [saved,    setSaved]    = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [delConfirm, setDelConfirm] = useState(false)
-  const [form, setForm] = useState({ full_name:'', phone:'', country:'IN', default_law:'DGCA', notifications:true })
+  const [form, setForm] = useState({ full_name:'', phone:'', country:'IN' })
 
   useEffect(() => {
-    if (profile) setForm({ full_name:profile.full_name||'', phone:profile.phone||'', country:profile.country||'IN', default_law:profile.default_law||'DGCA', notifications:true })
-  }, [profile])
+    if (profile) setForm({ full_name:profile.full_name||'', phone:profile.phone||'', country:profile.country||'IN' })
+  }, [profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- don't overwrite what is being typed
+
+  if (loading) return <div className="page-wrapper" style={{ paddingTop:60 }}><Navbar /></div>
 
   if (!user) return (
     <div className="page-wrapper" style={{ paddingTop:60 }}>
@@ -45,19 +48,24 @@ export default function Profile() {
 
   const handleSave = async () => {
     setSaving(true)
-    const { error } = await updateProfile(user.id, { full_name:form.full_name, phone:form.phone, country:form.country, default_law:form.default_law })
+    const { error } = await updateProfile(user.id, { full_name:form.full_name, phone:form.phone, country:form.country })
     setSaving(false)
-    if (error) toast('Failed to save: ' + error.message, 'error')
+    if (error) toast('Your profile could not be saved. Please try again.', 'error')
     else { refreshProfile(); setSaved(true); toast('Profile saved', 'success'); setTimeout(() => setSaved(false), 2000) }
   }
 
   const handleDelete = async () => {
     setDeleting(true)
-    localStorage.removeItem('claimair_claims')
+    const { error } = await deleteAccount()
+    if (error) {
+      setDeleting(false)
+      toast(error.message, 'error')
+      return
+    }
+    localClaims.clear()
     await signOut()
-    toast('Account data cleared', 'info')
+    toast('Your account and claims have been deleted', 'info')
     navigate('/')
-    setDeleting(false)
   }
 
   const initials = (form.full_name || user.email || 'U').split(' ').map(w => w[0]).join('').toUpperCase().slice(0,2)
@@ -80,21 +88,27 @@ export default function Profile() {
             </div>
           </div>
 
+          {!profile && (
+            <div className={`note ${profileFailed ? 'note-amber' : ''}`} role="status" style={{ marginBottom:16 }}>
+              {profileFailed ? <>Your details could not be loaded. <button onClick={refreshProfile} className="btn btn-secondary btn-sm" style={{ marginLeft:8 }}>Try again</button></> : 'Loading your details...'}
+            </div>
+          )}
+
           {/* Personal details */}
           <Section title="Personal details" icon={<User size={15}/>}>
-            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap:16 }}>
               <div className="form-group" style={{ margin:0 }}>
-                <label className="form-label">Full name</label>
-                <input className="form-input" placeholder="Your full name" value={form.full_name} onChange={e => setForm(f=>({...f,full_name:e.target.value}))} onBlur={handleSave} />
+                <label className="form-label" htmlFor="pf-name">Full name</label>
+                <input id="pf-name" disabled={!profile} className="form-input" placeholder="Your full name" value={form.full_name} onChange={e => setForm(f=>({...f,full_name:e.target.value}))} />
               </div>
               <div className="form-group" style={{ margin:0 }}>
-                <label className="form-label">Phone number</label>
-                <input className="form-input" placeholder="+91 98765 43210" value={form.phone} onChange={e => setForm(f=>({...f,phone:e.target.value}))} onBlur={handleSave} />
+                <label className="form-label" htmlFor="pf-phone">Phone number</label>
+                <input id="pf-phone" disabled={!profile} className="form-input" placeholder="+91 98765 43210" value={form.phone} onChange={e => setForm(f=>({...f,phone:e.target.value}))} />
               </div>
             </div>
             <div className="form-group" style={{ margin:0 }}>
-              <label className="form-label">Country</label>
-              <select className="form-select" value={form.country} onChange={e => setForm(f=>({...f,country:e.target.value}))} onBlur={handleSave}>
+              <label className="form-label" htmlFor="pf-country">Country</label>
+              <select id="pf-country" disabled={!profile} className="form-select" value={form.country} onChange={e => setForm(f=>({...f,country:e.target.value}))}>
                 <option value="IN">🇮🇳 India</option>
                 <option value="GB">🇬🇧 United Kingdom</option>
                 <option value="DE">🇩🇪 Germany</option>
@@ -107,40 +121,16 @@ export default function Profile() {
             </div>
           </Section>
 
-          {/* Settings */}
-          <Section title="Default settings" icon={<Shield size={15}/>}>
-            <div className="form-group" style={{ margin:0 }}>
-              <label className="form-label">Default compensation law</label>
-              <select className="form-select" value={form.default_law} onChange={e => setForm(f=>({...f,default_law:e.target.value}))} onBlur={handleSave}>
-                <option value="DGCA">DGCA — Indian domestic flights</option>
-                <option value="EU261">EU261 — European flights</option>
-                <option value="Montreal">Montreal Convention — International</option>
-                <option value="DOT">US DOT — Flights to/from USA</option>
-              </select>
-            </div>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'14px 0', borderTop:'1px solid var(--border)' }}>
-              <div>
-                <div style={{ fontSize:14, fontWeight:600, color:'var(--text)', marginBottom:2 }}>Email notifications</div>
-                <div style={{ fontSize:12, color:'var(--muted)' }}>Get updates when your claim status changes</div>
-              </div>
-              <div onClick={() => setForm(f=>({...f,notifications:!f.notifications}))}
-                style={{ width:44, height:24, borderRadius:12, cursor:'pointer', transition:'background 0.2s', position:'relative', background:form.notifications?'var(--blue)':'var(--border-2)', border:'1.5px solid transparent' }}
-              >
-                <div style={{ position:'absolute', top:2, left:form.notifications?22:2, width:16, height:16, borderRadius:'50%', background:'white', transition:'left 0.2s', boxShadow:'var(--shadow-sm)' }} />
-              </div>
-            </div>
-          </Section>
-
           {/* Save */}
-          <motion.button whileTap={{ scale:0.97 }} onClick={handleSave} disabled={saving} className="btn btn-primary btn-ripple" style={{ width:'100%', height:46, gap:8, marginBottom:16 }}>
+          <motion.button whileTap={{ scale:0.97 }} onClick={handleSave} disabled={saving || !profile} className="btn btn-primary btn-ripple" style={{ width:'100%', height:46, gap:8, marginBottom:16 }}>
             {saving ? <><div className="spinner" />Saving...</> : saved ? '✓ Saved!' : <><Save size={16} />Save changes</>}
           </motion.button>
 
           {/* Danger zone */}
           <Section title="Danger zone" icon={<Trash2 size={15}/>} danger>
-            <p style={{ fontSize:14, color:'var(--muted)' }}>This will permanently delete all your claims, letters, and account data. This cannot be undone.</p>
+            <p style={{ fontSize:14, color:'var(--muted)' }}>This permanently deletes your account, claims, letters and photos. It cannot be undone.</p>
             {!delConfirm
-              ? <button onClick={() => setDelConfirm(true)} className="btn btn-danger btn-sm">Delete all my data</button>
+              ? <button onClick={() => setDelConfirm(true)} className="btn btn-danger btn-sm">Delete my account</button>
               : (
                 <motion.div initial={{ opacity:0, y:-6 }} animate={{ opacity:1, y:0 }}>
                   <p style={{ fontSize:14, color:'var(--red)', marginBottom:12, fontWeight:500 }}>Are you absolutely sure? This cannot be undone.</p>

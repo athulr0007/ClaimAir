@@ -1,77 +1,43 @@
 import { useState, useEffect, useCallback } from 'react'
-import { supabase, getProfile, signIn, signUp, signInWithGoogle, signOut } from '../lib/supabase.js'
+import { supabase, loadProfile, signIn, signUp, signInWithGoogle, signOut } from '../lib/supabase.js'
 
 export const useAuth = () => {
   const [user,    setUser]    = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [profileFailed, setProfileFailed] = useState(false)
 
-  const fetchProfile = useCallback(async (userId) => {
-    if (!userId) return
-    const { data } = await getProfile(userId)
-    if (data) setProfile(data)
-  }, [])
+  const userId = user?.id
 
   useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null)
-      if (session?.user) fetchProfile(session.user.id)
+    // Supabase holds a lock while this callback runs, and every query waits for that
+    // lock. Calling Supabase in here would hang the app, so only set state.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const next = session?.user ?? null
+      // Keep the same object on token refresh so pages don't reload their data
+      setUser(prev => (prev && next && prev.id === next.id && prev.updated_at === next.updated_at ? prev : next))
       setLoading(false)
     })
-
-    // Listen for changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        setUser(session?.user ?? null)
-        if (session?.user) {
-          await fetchProfile(session.user.id)
-        } else {
-          setProfile(null)
-        }
-        setLoading(false)
-      }
-    )
-
     return () => subscription.unsubscribe()
-  }, [fetchProfile])
+  }, [])
 
-  const handleSignIn = async (email, password) => {
-    setLoading(true)
-    const result = await signIn(email, password)
-    setLoading(false)
-    return result
-  }
+  const refreshProfile = useCallback(async () => {
+    if (!userId) return
+    setProfileFailed(false)
+    const { data } = await loadProfile(user)
+    if (data) setProfile(data)
+    else setProfileFailed(true)
+  }, [userId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSignUp = async (email, password, fullName) => {
-    setLoading(true)
-    const result = await signUp(email, password, fullName)
-    setLoading(false)
-    return result
-  }
-
-  const handleSignInWithGoogle = async () => {
-    return await signInWithGoogle()
-  }
+  useEffect(() => {
+    setProfile(null)
+    refreshProfile()
+  }, [refreshProfile])
 
   const handleSignOut = async () => {
     await signOut()
     setUser(null)
-    setProfile(null)
   }
 
-  const refreshProfile = () => {
-    if (user?.id) fetchProfile(user.id)
-  }
-
-  return {
-    user,
-    profile,
-    loading,
-    signIn:           handleSignIn,
-    signUp:           handleSignUp,
-    signInWithGoogle: handleSignInWithGoogle,
-    signOut:          handleSignOut,
-    refreshProfile,
-  }
+  return { user, profile, profileFailed, loading, signIn, signUp, signInWithGoogle, signOut: handleSignOut, refreshProfile }
 }

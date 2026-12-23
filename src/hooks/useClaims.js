@@ -1,125 +1,97 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { supabase, getClaims, createClaim, updateClaim, deleteClaim } from '../lib/supabase.js'
+import { useState, useEffect, useCallback } from 'react'
+import { supabase, getClaims, createClaim, updateClaim, deleteClaim, saveClaimDetails, saveLetter } from '../lib/supabase.js'
+import { localClaims } from '../lib/localClaims.js'
 
-const STORAGE_KEY = 'claimair_claims'
+const pick = (row, fields) => Object.fromEntries(fields.filter(f => row[f] !== undefined).map(f => [f, row[f]]))
+const CLAIM_FIELDS = [
+  'flight_number', 'flight_date', 'origin_iata', 'destination_iata', 'airline_name', 'airline_iata', 'claim_type',
+  'delay_minutes', 'applicable_law', 'compensation_amount', 'currency', 'pnr', 'passenger_name', 'passenger_email',
+  'passenger_phone', 'status', 'out_of_pocket_total', 'notes', 'submitted_at', 'incident',
+]
+const EXPENSE_FIELDS = ['category', 'description', 'amount', 'currency']
+const BAGGAGE_FIELDS = ['bag_description', 'bag_color', 'bag_brand', 'damage_type', 'pir_filed', 'pir_reference', 'estimated_value', 'items_damaged']
+const LETTER_FIELDS = ['id', 'letter_text', 'letter_type', 'version', 'generated_at', 'sent_at']
 
-// localStorage helpers (fallback when no Supabase)
-const lsGet  = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') } catch { return [] } }
-const lsSet  = (v) => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(v)) } catch {} }
-const lsDel  = (id) => { lsSet(lsGet().filter(c => c.id !== id)) }
-const lsAdd  = (c)  => { const all = lsGet(); lsSet([c, ...all]) }
-const lsUpd  = (id, u) => { lsSet(lsGet().map(c => c.id === id ? { ...c, ...u, updated_at: new Date().toISOString() } : c)) }
-
-const hasSupabase = () =>
-  typeof import.meta?.env?.VITE_SUPABASE_URL === 'string' &&
-  import.meta.env.VITE_SUPABASE_URL.startsWith('http')
-
-export const useClaims = (user) => {
+/** The visitor's claims: from their account when signed in, otherwise from this browser. */
+export const useClaims = (user, authLoading = false) => {
   const [claims,  setClaims]  = useState([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error,   setError]   = useState(null)
-  const channelRef = useRef(null)
+  const [onDevice, setOnDevice] = useState(() => localClaims.all().length)
+  const userId = user?.id
 
   const fetchClaims = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      if (user && hasSupabase()) {
-        const { data, error: err } = await getClaims(user.id)
-        if (err) throw err
-        setClaims(data || [])
-      } else {
-        setClaims(lsGet())
-      }
-    } catch (e) {
-      setError(e.message)
-      setClaims(lsGet()) // fallback
-    } finally {
+    if (authLoading) return
+    if (!userId) {
+      setClaims(localClaims.all())
+      setError(null)
       setLoading(false)
+      return
     }
-  }, [user])
+    const { data, error: failed } = await getClaims(userId)
+    if (failed) setError('Your claims could not be loaded. Check your connection and try again.')
+    else { setClaims(data); setError(null) }
+    setLoading(false)
+  }, [userId, authLoading])
 
-  // Initial fetch
-  useEffect(() => { fetchClaims() }, [fetchClaims])
+  useEffect(() => { setLoading(true); fetchClaims() }, [fetchClaims])
 
-  // Real-time subscription
+  // Show changes made in another tab or on another device
   useEffect(() => {
-    if (!user || !hasSupabase()) return
-    channelRef.current = supabase
-      .channel(`claims:${user.id}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'claims',
-        filter: `user_id=eq.${user.id}`,
-      }, () => { fetchClaims() })
+    if (!userId) return
+    const channel = supabase
+      .channel(`claims:${userId}:${crypto.randomUUID()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'claims', filter: `user_id=eq.${userId}` }, () => fetchClaims())
       .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [userId, fetchClaims])
 
-    return () => {
-      if (channelRef.current) supabase.removeChannel(channelRef.current)
+  const editClaim = async (id, updates) => {
+    if (!userId) {
+      localClaims.update(id, updates)
+      setClaims(localClaims.all())
+      return { error: null }
     }
-  }, [user, fetchClaims])
+    const { error: failed } = await updateClaim(id, updates)
+    if (!failed) await fetchClaims()
+    return { error: failed }
+  }
 
-  const addClaim = useCallback(async (claimData) => {
-    try {
-      if (user && hasSupabase()) {
-        const { data, error: err } = await createClaim({ ...claimData, user_id: user.id })
-        if (err) throw err
-        await fetchClaims()
-        return { data, error: null }
-      } else {
-        const newClaim = {
-          ...claimData,
-          id: crypto.randomUUID(),
-          user_id: user?.id || 'local',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-          baggage_claims: [],
-          expenses: [],
-          generated_letters: [],
-        }
-        lsAdd(newClaim)
-        setClaims(lsGet())
-        return { data: newClaim, error: null }
+  const removeClaim = async (id) => {
+    if (!userId) {
+      localClaims.remove(id)
+      setClaims(localClaims.all())
+      return { error: null }
+    }
+    const { error: failed } = await deleteClaim(id)
+    if (!failed) await fetchClaims()
+    return { error: failed }
+  }
+
+  /** Copies the claims saved in this browser to the account, removing each once it is safe. */
+  const importLocalClaims = async () => {
+    let failed = 0
+    for (const claim of localClaims.all()) {
+      const { data, error: createError } = await createClaim({ ...pick(claim, CLAIM_FIELDS), id: claim.id, user_id: userId })
+      if (createError) { failed++; continue }
+      const bag = claim.baggage_claims?.[0]
+      const details = await saveClaimDetails(data.id, {
+        expenses: (claim.expenses || []).map(e => pick(e, EXPENSE_FIELDS)),
+        baggage: bag ? pick(bag, BAGGAGE_FIELDS) : null,
+      })
+      let letterError = null
+      for (const letter of claim.generated_letters || []) {
+        letterError = (await saveLetter({ ...pick(letter, LETTER_FIELDS), claim_id: data.id })).error || letterError
       }
-    } catch (e) {
-      return { data: null, error: e }
+      if (details.error || letterError) {
+        await deleteClaim(data.id) // don't leave half a claim; the copy in this browser stays
+        failed++
+      } else localClaims.remove(claim.id)
     }
-  }, [user, fetchClaims])
+    setOnDevice(localClaims.all().length)
+    await fetchClaims()
+    return { failed }
+  }
 
-  const editClaim = useCallback(async (id, updates) => {
-    try {
-      if (user && hasSupabase()) {
-        const { data, error: err } = await updateClaim(id, updates)
-        if (err) throw err
-        await fetchClaims()
-        return { data, error: null }
-      } else {
-        lsUpd(id, updates)
-        setClaims(lsGet())
-        return { data: { id, ...updates }, error: null }
-      }
-    } catch (e) {
-      return { data: null, error: e }
-    }
-  }, [user, fetchClaims])
-
-  const removeClaim = useCallback(async (id) => {
-    try {
-      if (user && hasSupabase()) {
-        const { error: err } = await deleteClaim(id)
-        if (err) throw err
-        await fetchClaims()
-        return { error: null }
-      } else {
-        lsDel(id)
-        setClaims(lsGet())
-        return { error: null }
-      }
-    } catch (e) {
-      return { error: e }
-    }
-  }, [user, fetchClaims])
-
-  return { claims, loading, error, refetch: fetchClaims, createClaim: addClaim, updateClaim: editClaim, deleteClaim: removeClaim }
+  return { claims, loading, error, onDevice, refetch: fetchClaims, updateClaim: editClaim, deleteClaim: removeClaim, importLocalClaims }
 }

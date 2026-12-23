@@ -17,6 +17,7 @@ export default async function handler(req, res) {
     if (error) throw error
     return res.status(200).json({ ok: true, db: 'up', time: new Date().toISOString() })
   } catch (err) {
-    return res.status(503).json({ ok: false, db: 'down', message: err.message })
+    console.error('[ClaimAir] Health check failed:', err.message)
+    return res.status(503).json({ ok: false, db: 'down' })
   }
 }

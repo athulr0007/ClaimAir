@@ -1,0 +1,99 @@
+// Airport code, country and position. Used to choose the right law and to work out
+// distance. Live flight data brings its own country and position, so this list only
+// has to cover flights typed in by hand and common sample routes.
+const TABLE = `
+IN: DEL 28.57 77.10, BOM 19.09 72.87, NMI 18.99 73.07, DXN 28.18 77.61, BLR 13.20 77.71, MAA 12.99 80.17, HYD 17.24 78.43, CCU 22.65 88.45, COK 10.15 76.40, CCJ 11.14 75.96, CNN 11.92 75.55, TRV 8.48 76.92, CJB 11.03 77.04, IXM 9.83 78.09, TRZ 10.77 78.71, IXE 12.96 74.89, GOI 15.38 73.83, GOX 15.73 73.86, PNQ 18.58 73.92, NAG 21.09 79.05, AMD 23.08 72.63, STV 21.11 72.74, BDQ 22.34 73.23, RAJ 22.31 70.78, HSR 22.38 71.03, JAI 26.82 75.81, UDR 24.62 73.90, JDH 26.25 73.05, LKO 26.76 80.88, VNS 25.45 82.86, AYJ 26.75 82.15, GOP 26.74 83.45, PAT 25.59 85.09, GAY 24.74 84.95, DBR 26.19 85.92, IXR 23.31 85.32, RPR 21.18 81.74, BHO 23.29 77.34, IDR 22.72 75.80, JLR 23.18 80.05, BBI 20.24 85.82, VTZ 17.72 83.22, VGA 16.53 80.80, TIR 13.63 79.54, RJA 17.11 81.82, GAU 26.11 91.59, IXB 26.68 88.33, IXA 23.89 91.24, IMF 24.76 93.90, DIB 27.48 95.02, IXS 24.91 92.98, AJL 23.84 92.62, SHL 25.70 91.98, DMU 25.88 93.77, IXZ 11.64 92.73, SXR 33.99 74.77, IXJ 32.69 74.84, IXL 34.14 77.55, ATQ 31.71 74.80, IXC 30.67 76.79, DED 30.19 78.18, KUU 31.88 77.15, DHM 32.17 76.26, IXD 25.44 81.73, KNU 26.40 80.41, HBX 15.36 75.08, MYQ 12.23 76.65, IXG 15.86 74.62, IXU 19.86 75.40, SAG 19.69 74.38, KLH 16.66 74.29, BHJ 23.29 69.67, JGA 22.47 70.01
+GB: LHR 51.47 -0.45, LGW 51.15 -0.19, STN 51.89 0.24, LTN 51.87 -0.37, LCY 51.51 0.06, MAN 53.35 -2.27, BHX 52.45 -1.75, EDI 55.95 -3.37, GLA 55.87 -4.43, BRS 51.38 -2.72, NCL 55.04 -1.69, LPL 53.33 -2.85, LBA 53.87 -1.66, EMA 52.83 -1.33, BFS 54.66 -6.22, BHD 54.62 -5.87, ABZ 57.20 -2.20, CWL 51.40 -3.34
+FR: CDG 49.01 2.55, ORY 48.72 2.38, NCE 43.66 7.21, LYS 45.73 5.08, MRS 43.44 5.21, TLS 43.63 1.37, BOD 44.83 -0.72, NTE 47.15 -1.61, BVA 49.45 2.11
+DE: FRA 50.03 8.57, MUC 48.35 11.79, BER 52.36 13.50, HAM 53.63 9.99, DUS 51.29 6.77, CGN 50.87 7.14, STR 48.69 9.22, HAJ 52.46 9.69, LEJ 51.42 12.24, NUE 49.50 11.08, HHN 49.95 7.26
+NL: AMS 52.31 4.77, RTM 51.96 4.44, EIN 51.45 5.37
+BE: BRU 50.90 4.48, CRL 50.46 4.45
+LU: LUX 49.63 6.21
+IE: DUB 53.42 -6.27, ORK 51.84 -8.49, SNN 52.70 -8.92
+ES: MAD 40.47 -3.56, BCN 41.30 2.08, PMI 39.55 2.74, VLC 39.49 -0.48, AGP 36.67 -4.50, SVQ 37.42 -5.89, ALC 38.28 -0.56, IBZ 38.87 1.37, BIO 43.30 -2.91, TFS 28.04 -16.57, LPA 27.93 -15.39
+PT: LIS 38.77 -9.13, OPO 41.25 -8.68, FAO 37.01 -7.97, FNC 32.70 -16.77
+IT: FCO 41.80 12.25, CIA 41.80 12.59, MXP 45.63 8.72, LIN 45.45 9.28, BGY 45.67 9.70, VCE 45.51 12.35, NAP 40.88 14.29, PSA 43.68 10.39, BLQ 44.53 11.29, CTA 37.47 15.07, PMO 38.18 13.09
+GR: ATH 37.94 23.94, HER 35.34 25.18, SKG 40.52 22.97, RHO 36.41 28.09, JTR 36.40 25.48
+AT: VIE 48.11 16.57, SZG 47.79 13.00
+CH: ZRH 47.46 8.55, GVA 46.24 6.11, BSL 47.59 7.53
+DK: CPH 55.62 12.66, BLL 55.74 9.15
+SE: ARN 59.65 17.92, GOT 57.66 12.28
+NO: OSL 60.19 11.10, BGO 60.29 5.22
+FI: HEL 60.32 24.96
+IS: KEF 63.99 -22.61
+PL: WAW 52.17 20.97, KRK 50.08 19.78, GDN 54.38 18.47
+CZ: PRG 50.10 14.26
+SK: BTS 48.17 17.21
+HU: BUD 47.44 19.26
+RO: OTP 44.57 26.09, CLJ 46.79 23.69
+BG: SOF 42.70 23.41
+HR: ZAG 45.74 16.07, SPU 43.54 16.30, DBV 42.56 18.27
+SI: LJU 46.22 14.46
+EE: TLL 59.41 24.83
+LV: RIX 56.92 23.97
+LT: VNO 54.63 25.29
+MT: MLA 35.86 14.48
+CY: LCA 34.88 33.62, PFO 34.72 32.49
+US: JFK 40.64 -73.78, EWR 40.69 -74.17, LGA 40.78 -73.87, BOS 42.36 -71.01, PHL 39.87 -75.24, IAD 38.94 -77.46, DCA 38.85 -77.04, BWI 39.18 -76.67, ATL 33.64 -84.43, CLT 35.21 -80.94, MIA 25.79 -80.29, FLL 26.07 -80.15, MCO 28.43 -81.31, TPA 27.98 -82.53, ORD 41.98 -87.90, MDW 41.79 -87.75, DTW 42.21 -83.35, MSP 44.88 -93.22, DFW 32.90 -97.04, IAH 29.98 -95.34, AUS 30.19 -97.67, DEN 39.86 -104.67, PHX 33.43 -112.01, LAS 36.08 -115.15, SLC 40.79 -111.98, LAX 33.94 -118.41, SAN 32.73 -117.19, SFO 37.62 -122.38, SJC 37.36 -121.93, SEA 47.45 -122.31, PDX 45.59 -122.60, HNL 21.32 -157.92
+CA: YYZ 43.68 -79.63, YUL 45.47 -73.74, YVR 49.19 -123.18, YYC 51.11 -114.02
+AE: DXB 25.25 55.36, DWC 24.90 55.16, AUH 24.43 54.65, SHJ 25.33 55.52, RKT 25.61 55.94
+QA: DOH 25.27 51.61
+OM: MCT 23.59 58.28, SLL 17.04 54.09
+BH: BAH 26.27 50.63
+KW: KWI 29.23 47.97
+SA: RUH 24.96 46.70, JED 21.68 39.16, DMM 26.47 49.80, MED 24.55 39.71
+TR: IST 41.26 28.74, SAW 40.90 29.31, AYT 36.90 30.79
+IL: TLV 32.01 34.89
+EG: CAI 30.12 31.41
+NP: KTM 27.70 85.36
+LK: CMB 7.18 79.88
+BD: DAC 23.84 90.40
+MV: MLE 4.19 73.53
+BT: PBH 27.40 89.42
+SG: SIN 1.36 103.99
+MY: KUL 2.75 101.71, PEN 5.30 100.28
+TH: BKK 13.69 100.75, DMK 13.91 100.61, HKT 8.11 98.32
+VN: SGN 10.82 106.65, HAN 21.22 105.81, DAD 16.04 108.20
+ID: CGK -6.13 106.66, DPS -8.75 115.17
+PH: MNL 14.51 121.02
+HK: HKG 22.31 113.91
+CN: PEK 40.08 116.58, PVG 31.14 121.81, CAN 23.39 113.30
+JP: NRT 35.76 140.39, HND 35.55 139.78, KIX 34.43 135.24
+KR: ICN 37.46 126.44
+AU: SYD -33.95 151.18, MEL -37.67 144.84, BNE -27.38 153.12, PER -31.94 115.97
+NZ: AKL -37.01 174.79
+MU: MRU -20.43 57.68
+KE: NBO -1.32 36.93
+ET: ADD 8.98 38.80
+ZA: JNB -26.14 28.25, CPT -33.97 18.60
+`
+
+const AIRPORTS = new Map()
+for (const line of TABLE.trim().split('\n')) {
+  const [country, list] = line.split(': ')
+  for (const entry of list.split(', ')) {
+    const [iata, lat, lon] = entry.split(' ')
+    AIRPORTS.set(iata, { country, lat: Number(lat), lon: Number(lon) })
+  }
+}
+
+/** Country and position of an airport object ({ iata, country?, lat?, lon? }). */
+export const locate = (airport = {}) => {
+  const known = AIRPORTS.get(airport.iata) || {}
+  return {
+    country: airport.country || known.country || null,
+    lat: airport.lat ?? known.lat ?? null,
+    lon: airport.lon ?? known.lon ?? null,
+  }
+}
+
+/** Great-circle distance in km, or null when either airport is unknown. */
+export const distanceKm = (from, to) => {
+  const a = locate(from)
+  const b = locate(to)
+  if (a.lat == null || b.lat == null || a.lon == null || b.lon == null) return null
+  const rad = d => (d * Math.PI) / 180
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2
+  return Math.round(2 * 6371 * Math.asin(Math.sqrt(h)))
+}

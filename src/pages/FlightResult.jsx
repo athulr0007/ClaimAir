@@ -1,23 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, Luggage, GitMerge, Receipt, ArrowRight } from 'lucide-react'
+import { Search, Luggage, GitMerge, Ban, ArrowRight } from 'lucide-react'
 import Navbar from '../components/Navbar.jsx'
 import FlightCard from '../components/FlightCard.jsx'
 import RightsCalculator from '../components/RightsCalculator.jsx'
 import ManualFlightForm from '../components/ManualFlightForm.jsx'
 import { calculateRights } from '../lib/rightsEngine.js'
 import { SAMPLE_FLIGHTS, getSampleFlight, sampleFlightUrl } from '../lib/sampleFlights.js'
-import { supabase } from '../lib/supabase.js'
+import { claimUrl } from '../lib/claimLink.js'
 
 const SOURCE_LABELS = {
-  live: 'Live', cache: 'Saved', sample: 'Sample', manual: 'Entered by you',
-  not_found: 'Not found', unavailable: 'Unavailable', loading: 'Loading…',
+  live: 'Live', cache: 'Live', sample: 'Sample', manual: 'Entered by you',
 }
 
-// A cancelled flight is a cancellation claim even if the visitor searched for a delay
-const effectiveType = (flight, type) =>
-  type === 'delay' && flight?.flight_status === 'cancelled' ? 'cancellation' : type
+// What happened to the flight decides between delay and cancellation, not what was searched for
+const FLEW = ['landed', 'active', 'diverted']
+const effectiveType = (flight, type) => {
+  if (type === 'delay' && flight?.flight_status === 'cancelled') return 'cancellation'
+  if (type === 'cancellation' && FLEW.includes(flight?.flight_status)) return 'delay'
+  return type
+}
 
 /* ── Skeleton ── */
 function Skeleton({ w = '100%', h = 20, style = {} }) {
@@ -61,37 +64,6 @@ export default function FlightResult() {
   const [dateInput,   setDateInput]   = useState(date)
   const [flightSource, setFlightSource] = useState('idle')
   const [flightSourceDetail, setFlightSourceDetail] = useState('')
-  const [supabaseStatus, setSupabaseStatus] = useState('checking')
-  const [supabaseDetail, setSupabaseDetail] = useState('Checking Supabase connectivity…')
-
-  const checkSupabaseHealth = async () => {
-    const url = import.meta.env.VITE_SUPABASE_URL
-    const key = import.meta.env.VITE_SUPABASE_ANON_KEY
-
-    if (!url || !key || !url.startsWith('http')) {
-      setSupabaseStatus('not-configured')
-      setSupabaseDetail('VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are missing or invalid.')
-      return
-    }
-
-    try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError) throw sessionError
-
-      const { error: dbError } = await supabase.from('profiles').select('id').limit(1)
-      if (dbError) {
-        setSupabaseStatus('reachable')
-        setSupabaseDetail(`Connected to Supabase, but the profiles query failed: ${dbError.message}`)
-        return
-      }
-
-      setSupabaseStatus('connected')
-      setSupabaseDetail(session?.user ? `Connected. Signed in as ${session.user.email || session.user.id}` : 'Connected. No active session.')
-    } catch (err) {
-      setSupabaseStatus('error')
-      setSupabaseDetail(err?.message || String(err))
-    }
-  }
 
   const showFlight = (flight, source, detail) => {
     setFlightData(flight)
@@ -107,7 +79,7 @@ export default function FlightResult() {
     setFlightData(null)
     setRights(null)
     setFlightSource('loading')
-    setFlightSourceDetail('Fetching flight data…')
+    setFlightSourceDetail('')
 
     const sampleFlight = sample && getSampleFlight(num)
     if (sampleFlight) {
@@ -130,17 +102,12 @@ export default function FlightResult() {
 
     if (flight?.departure) {
       const cached = flight._source === 'cache'
-      showFlight(flight, cached ? 'cache' : 'live', `${cached ? 'Recently saved' : 'Live'} flight data by ${flight._provider || 'AviationStack'}.`)
+      showFlight(flight, cached ? 'cache' : 'live', `Flight data by ${flight._provider || 'AviationStack'}.`)
       return
     }
     setFlightSource(status)
-    setFlightSourceDetail(status === 'not_found' ? 'No matching flight was found.' : 'The flight data service did not respond.')
     setLoading(false)
   }
-
-  useEffect(() => {
-    checkSupabaseHealth()
-  }, [])
 
   useEffect(() => {
     setSearchInput(flightNum)
@@ -170,30 +137,14 @@ export default function FlightResult() {
     navigate(`/flight-result?${params.toString()}`)
   }
 
-  const handleStartClaim = () => {
-    const params = new URLSearchParams()
-    if (flightData) {
-      params.set('flight', flightData.flight?.iata || '')
-      params.set('date',   date || '')
-      params.set('type',   effectiveType(flightData, claimType))
-      params.set('airline', flightData.airline?.iata || '')
-      params.set('origin', flightData.departure?.iata || '')
-      params.set('dest',   flightData.arrival?.iata || '')
-      params.set('delay',  String(flightData.delay_minutes || 0))
-      if (rights) {
-        params.set('amount',   String(rights.amount))
-        params.set('currency', rights.currency)
-        params.set('law',      rights.law)
-      }
-    }
-    navigate(`/claim/new?${params.toString()}`)
-  }
+  const startClaim = type => navigate(claimUrl(flightData, type, date, rights?.distanceKm))
+  const shownType = effectiveType(flightData, claimType)
 
   return (
     <div className="page-wrapper" style={{ paddingTop: 60, background: 'var(--bg-2)' }}>
       <Navbar />
 
-      <div style={{ maxWidth: 680, margin: '0 auto', padding: '40px 24px 80px' }}>
+      <div style={{ maxWidth: 680, margin: '0 auto', padding: '40px 16px 80px' }}>
         {/* Search bar */}
         <motion.div
           initial={{ opacity: 0, y: -10 }}
@@ -207,6 +158,7 @@ export default function FlightResult() {
             <input
               className="form-input"
               style={{ flex: 2, minWidth: 160 }}
+              aria-label="Flight number"
               placeholder="Flight number e.g. 6E741"
               value={searchInput}
               onChange={e => setSearchInput(e.target.value)}
@@ -214,6 +166,7 @@ export default function FlightResult() {
             />
             <input
               type="date"
+              aria-label="Date of travel"
               className="form-input"
               style={{ flex: 1, minWidth: 140 }}
               value={dateInput}
@@ -230,33 +183,18 @@ export default function FlightResult() {
           </div>
         </motion.div>
 
-        <div style={{ marginBottom: 20, padding: '14px 16px', background: 'white', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-md)', fontSize: 13, color: 'var(--text)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Flight data source</div>
-              <div style={{ color: flightSource === 'live' || flightSource === 'cache' ? '#059669' : flightSource === 'unavailable' ? '#dc2626' : '#d97706' }}>
-                {SOURCE_LABELS[flightSource] || 'Idle'}
-              </div>
-            </div>
-            <div style={{ flex: 1, minWidth: 260 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Status detail</div>
-              <div>{flightSourceDetail || 'No flight data loaded yet.'}</div>
-            </div>
-            <div style={{ flex: 1, minWidth: 260 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Supabase</div>
-              <div style={{ color: supabaseStatus === 'connected' ? '#059669' : supabaseStatus === 'reachable' ? '#d97706' : supabaseStatus === 'not-configured' ? '#d97706' : supabaseStatus === 'error' ? '#dc2626' : '#6b7280' }}>
-                {supabaseStatus === 'connected' ? 'Connected' : supabaseStatus === 'reachable' ? 'Reachable' : supabaseStatus === 'not-configured' ? 'Not configured' : supabaseStatus === 'error' ? 'Error' : 'Checking…'}
-              </div>
-              <div style={{ marginTop: 4 }}>{supabaseDetail}</div>
-            </div>
-          </div>
-        </div>
+        {flightNum && !loading && flightData && (
+          <p role="status" style={{ marginBottom: 14, fontSize: 13, color: 'var(--muted)' }}>
+            <span className={`badge ${flightSource === 'live' || flightSource === 'cache' ? 'badge-green' : 'badge-amber'}`} style={{ marginRight: 8 }}>{SOURCE_LABELS[flightSource]}</span>
+            {flightSourceDetail}
+          </p>
+        )}
 
         {/* Empty state */}
         {!loading && !flightData && !flightNum && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ textAlign: 'center', padding: '60px 24px' }}>
             <div style={{ fontSize: 56, marginBottom: 16 }}>✈</div>
-            <h2 style={{ fontFamily: 'Syne', fontSize: 22, marginBottom: 10 }}>Search for a flight</h2>
+            <h1 style={{ fontSize: 22, marginBottom: 10 }}>Search for a flight</h1>
             <p style={{ color: 'var(--muted)', fontSize: 15 }}>Enter a flight number above to check delay status and compensation.</p>
             <div style={{ marginTop: 20, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
               {SAMPLE_FLIGHTS.slice(0, 4).map(f => (
@@ -300,23 +238,23 @@ export default function FlightResult() {
               style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
             >
               <FlightCard flightData={flightData} />
-              <RightsCalculator rights={rights} onStartClaim={handleStartClaim} />
+              <RightsCalculator rights={rights} onStartClaim={() => startClaim(shownType)} />
 
               {/* Also check */}
               <div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 12 }}>
-                  Also check for this flight
+                  Something else went wrong?
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
                   {[
                     { icon: <Luggage size={16} />, label: 'Baggage issue', type: 'baggage_damage' },
                     { icon: <GitMerge size={16} />, label: 'Missed connection', type: 'missed_connection' },
-                    { icon: <Receipt size={16} />, label: 'Expense claim', type: 'delay' },
-                  ].map(({ icon, label, type }) => (
+                    { icon: <Ban size={16} />, label: 'Denied boarding', type: 'denied_boarding' },
+                  ].filter(option => option.type !== shownType).map(({ icon, label, type }) => (
                     <motion.button
                       key={type}
                       whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }}
-                      onClick={() => navigate(`/claim/new?flight=${flightData.flight?.iata}&type=${type}&date=${date}&airline=${flightData.airline?.iata}&origin=${flightData.departure?.iata}&dest=${flightData.arrival?.iata}`)}
+                      onClick={() => startClaim(type)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px',
                         background: 'white', border: '1.5px solid var(--border)',
@@ -326,7 +264,7 @@ export default function FlightResult() {
                       onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--border-2)'; e.currentTarget.style.color = 'var(--text)' }}
                       onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--muted)' }}
                     >
-                      {icon} + {label} <ArrowRight size={13} style={{ marginLeft: 'auto' }} />
+                      {icon} {label} <ArrowRight size={13} style={{ marginLeft: 'auto' }} />
                     </motion.button>
                   ))}
                 </div>
