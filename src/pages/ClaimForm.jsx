@@ -94,7 +94,7 @@ export default function ClaimForm() {
       const { data: claim, error } = userId ? await getClaimById(editId) : { data: localClaims.get(editId) }
       if (stale) return
       if (!claim) { setLoadState(error ? 'failed' : 'missing'); return }
-      const { flight: savedFlight, cash: _cash, ...savedAnswers } = claim.incident || {}
+      const { flight: savedFlight, cash: _cash, editedAt: _editedAt, ...savedAnswers } = claim.incident || {}
       setFlight({
         delay: claim.delay_minutes || 0, ...savedFlight,
         flight: claim.flight_number, date: claim.flight_date, origin: claim.origin_iata || '', dest: claim.destination_iata || '',
@@ -168,6 +168,7 @@ export default function ClaimForm() {
       incident: {
         ...answers,
         cash: rights.eligible ? rights.cash : 'none',
+        editedAt: new Date().toISOString(), // letters written before this are out of date
         flight: { arrivalDelay: flight.arrivalDelay, scheduled: flight.scheduled, originCountry: flight.originCountry, destCountry: flight.destCountry, km: flight.km },
       },
     }
