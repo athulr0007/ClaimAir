@@ -42,10 +42,12 @@ export default function BoardingPassScan({ claimType = 'delay' }) {
   return (
     <div>
       <input ref={input} type="file" accept="image/*" hidden onChange={read} data-testid="boarding-pass" />
-      <button type="button" onClick={() => input.current.click()} disabled={reading} className="btn btn-ghost btn-sm">
-        {reading ? <><div className="spinner spinner-dark" /> Reading...</> : <><ScanLine size={14} /> Scan a boarding pass</>}
-      </button>
-      <span style={{ fontSize: 12, color: 'var(--muted)', marginLeft: 10 }}>The photo stays on your device.</span>
+      <div className="scan-row">
+        <button type="button" onClick={() => input.current.click()} disabled={reading} className="btn btn-ghost btn-sm">
+          {reading ? <><div className="spinner spinner-dark" /> Reading...</> : <><ScanLine size={14} /> Scan a boarding pass</>}
+        </button>
+        <span>The photo stays on your device.</span>
+      </div>
       {problem && <p role="alert" className="form-error" style={{ marginTop: 8 }}>{problem}</p>}
       {pass && (
         <div role="group" aria-label="Choose a flight" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>

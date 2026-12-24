@@ -242,31 +242,21 @@ export default function Landing() {
 
           {/* Search card */}
           <motion.div initial={{ opacity: 0, y: 36 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.88, duration: 0.55 }}
-            style={{ background: 'white', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-xl)', padding: '24px', boxShadow: '0 8px 40px rgba(37,99,235,0.09)' }}
+            className="flight-check"
           >
-            <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+            <div className="flight-check-row">
               <input value={flight} onChange={e => setFlight(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleCheck()}
-                aria-label="Flight number" placeholder="Flight number, e.g. 6E741" className="form-input" style={{ flex: 2, minWidth: 180 }} />
-              <input type="date" aria-label="Date of travel" value={date} onChange={e => setDate(e.target.value)} className="form-input" style={{ flex: 1, minWidth: 140 }} />
-              <motion.button whileTap={{ scale: 0.97 }} onClick={handleCheck}
-                className="btn btn-primary btn-ripple"
-                style={{ padding: '0 28px', height: 46, fontSize: 15, fontWeight: 700, borderRadius: 'var(--radius-md)', gap: 8, whiteSpace: 'nowrap' }}
+                aria-label="Flight number" placeholder="Flight number, e.g. 6E741" className="form-input" />
+              <input type="date" aria-label="Date of travel" value={date} onChange={e => setDate(e.target.value)} className="form-input" />
+              <motion.button whileTap={{ scale: 0.97 }} onClick={handleCheck} className="btn btn-primary btn-ripple"
               >Check now <ArrowRight size={16} /></motion.button>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div className="flight-check-row flight-check-types" role="group" aria-label="What went wrong">
               {CHIPS.map(chip => (
-                <button key={chip} aria-pressed={claimType === chip} onClick={() => setClaimType(chip)}
-                  style={{
-                    padding: '5px 14px', borderRadius: 999, fontSize: 13, cursor: 'pointer', transition: 'all 0.18s',
-                    background: claimType === chip ? 'var(--blue)' : 'var(--bg-2)',
-                    color: claimType === chip ? 'white' : 'var(--muted)',
-                    border: claimType === chip ? '1px solid transparent' : '1px solid var(--border)',
-                    fontWeight: claimType === chip ? 700 : 500,
-                  }}
-                >{chip}</button>
+                <button key={chip} type="button" aria-pressed={claimType === chip} onClick={() => setClaimType(chip)}>{chip}</button>
               ))}
             </div>
-            <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border)', textAlign: 'left' }}><BoardingPassScan claimType={typeMap[claimType]} /></div>
+            <div className="flight-check-scan"><BoardingPassScan claimType={typeMap[claimType]} /></div>
           </motion.div>
 
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1 }} style={{ marginTop: 22 }}>
